@@ -1,9 +1,16 @@
 # wuji_hand_locolab
 
-A [LocoLab](https://github.com/syw-robotics/LocoLab) external project for in-hand manipulation with [Isaac Lab](https://github.com/isaac-sim/IsaacLab) and [Z-RL](https://github.com/syw-robotics/z_rl). The right Wuji Hand 2 rotates a 54 mm cube to a sequence of random target orientations.
+This is a [LocoLab](https://github.com/syw-robotics/LocoLab) external project for in-hand manipulation with [Isaac Lab](https://github.com/isaac-sim/IsaacLab) and [Z-RL](https://github.com/syw-robotics/z_rl). 
 
 
-The included policy reached all 1,000 targets in [wuji-mjlab simulation](logs/z_rl/wuji_hand2_cube_reorient/2026-12-02_06-07-23_newton_mjwarp_reorient_mocappitch_seed1_5090x1/eval_wuji_mjlab.json) and completed 87 consecutive reorientations on the real hand.
+
+<div align="center">
+  <video src="https://github.com/user-attachments/assets/c875ab9b-feaf-490d-b006-cffbb33bb797" width="600" controls></video>
+</div>
+
+<div align="center">
+  <video src="https://github.com/user-attachments/assets/f2cd47ab-2110-4b9e-808f-fa26ad7a44f8" width="400" controls></video>
+</div>
 
 ## Installation
 
