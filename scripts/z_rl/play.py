@@ -2,7 +2,7 @@
 # All rights reserved.
 # Modifications are licensed under BSD-3-Clause.
 
-"""Play a Z-RL checkpoint of a dex_manip_locolab task; ``--export_onnx`` writes the wuji-mjlab policy.
+"""Play a Z-RL checkpoint of a wuji_hand_locolab task; ``--export_onnx`` writes the wuji-mjlab policy.
 
 The checkpoint plays as with ``locolab.entrypoints.z_rl.play``. With ``--export_onnx``, ``exported/`` beside
 the checkpoint receives ``policy.onnx`` and ``config.json`` for ``deploy/reorient`` of wuji-mjlab.
@@ -17,7 +17,7 @@ from locolab.entrypoints.z_rl.play import main
 
 def export_onnx(runner, policy, path: str) -> None:
     """Export the actor, then turn it into the policy that wuji-mjlab deploys."""
-    from dex_manip_locolab.utils.deployment import export_reorient_deployment
+    from wuji_hand_locolab.utils.deployment import export_reorient_deployment
 
     default_device = torch.get_default_device()
     try:

@@ -1,0 +1,15 @@
+{
+  "exposure": 2,
+  "key": 2,
+  "fill": 0.6,
+  "rim": 2,
+  "environment": 2,
+  "roughness": 0,
+  "metalness": 1,
+  "layers": {
+    "target_cube": {
+      "visible": true,
+      "opacity": 0.5
+    }
+  }
+}
