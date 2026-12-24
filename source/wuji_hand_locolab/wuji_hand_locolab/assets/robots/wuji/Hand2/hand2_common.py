@@ -11,6 +11,8 @@
 from pathlib import Path
 from xml.etree import ElementTree
 
+from filelock import FileLock
+
 from isaaclab.actuators import ActuatorBaseCfg
 from isaaclab.assets.articulation import ArticulationCfg
 from isaaclab.sensors import FrameTransformerCfg, OffsetCfg
@@ -48,7 +50,9 @@ def hand2_right_cfg(
 ) -> LocoLabArticulationCfg:
     """Export the selected Hand2 MJCF and apply its Newton contact and mount settings."""
     colliders = "/.*/collisions.*"
-    spawn = assetx_export_usd_cfg(asset_path=str(xml_path), foot_expression=colliders, merge_fixed_joints=False)
+    # Concurrent first imports can otherwise replace each other's meshes before assetx writes its stamp.
+    with FileLock(xml_path.parent / ".locolab_usd_cache" / f"{xml_path.stem}.lock"):
+        spawn = assetx_export_usd_cfg(asset_path=str(xml_path), foot_expression=colliders, merge_fixed_joints=False)
     if fixed_mount:
         # A kinematic mount becomes a mocap body in Newton, so reorientation resets can tilt the hand.
         spawn.rigid_props = {
