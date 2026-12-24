@@ -1,56 +1,62 @@
+# Wuji Hand 2 for LocoLab
 
+Train Wuji Hand 2 to walk on its fingertips, roll across the ground, recover from a fall or reorient a cube in its palm. This [LocoLab external project](https://github.com/syw-robotics/LocoLab/tree/dev-lab3.0) provides the hand models and tasks for [Isaac Lab](https://github.com/isaac-sim/IsaacLab) and [Z-RL](https://github.com/syw-robotics/z_rl).
 
+[Installation](#installation) · [Train and play](#train-and-play) · [Locomotion tasks](docs/locomotion.md#task-catalog) · [Record a rollout](docs/locomotion.md#record-a-rollout)
 
+## Hand locomotion
 
-# wuji_hand_locolab
+| Five-finger walking | Two-finger walking | Ground rolls |
+| :---: | :---: | :---: |
+| ![Hand switching from forward to reverse motion](docs/media/omni.webp)<br>Forward to reverse | ![Upright hand stepping on the index and middle fingers](docs/media/index-middle.webp)<br>Index and middle | ![Hand rolling forward and returning to fingertip support](docs/media/forward-roll.webp)<br>Forward roll |
+| ![Hand turning in place on its fingertips](docs/media/pivot.webp)<br>Turn in place | ![Upright hand stepping on the middle and ring fingers](docs/media/middle-ring.webp)<br>Middle and ring | ![Hand rolling sideways and returning to fingertip support](docs/media/side-roll.webp)<br>Side roll |
 
-This is a [LocoLab](https://github.com/syw-robotics/LocoLab) external project for in-hand manipulation with [Isaac Lab](https://github.com/isaac-sim/IsaacLab) and [Z-RL](https://github.com/syw-robotics/z_rl). 
+These clips show trained policies in simulation at real-time speed. The five-finger examples use a 20 ms delay on gravity and angular velocity observations. In the two-finger examples, the other three fingers curl toward the palm.
 
+[More demos and all 21 locomotion tasks →](docs/locomotion.md)
 
+## Cube reorientation
 
 <div align="center">
   <video src="https://github.com/user-attachments/assets/954cfa15-1033-4de7-aac1-f6ad0cff046b" width="600" controls></video>
-</div>
-
-<div align="center">
   <video src="https://github.com/user-attachments/assets/f2cd47ab-2110-4b9e-808f-fa26ad7a44f8" width="200" controls></video>
 </div>
 
 ## Installation
 
-Activate the Python 3.12 uv environment with Isaac Lab 3.1 (`main` at `19dd25953fe`), LocoLab and Z-RL installed. Run all commands from this repository's root.
+Follow the [LocoLab installation guide](https://github.com/syw-robotics/LocoLab/blob/dev-lab3.0/README.md#-installation) to set up Isaac Lab 3.1 (`main` at `19dd25953fe`), Z-RL and LocoLab in a Python 3.12 environment. Activate that environment, then install this extension from the repository root.
 
 ```bash
 uv pip install --no-deps -e source/wuji_hand_locolab
 ```
 
+LocoLab discovers the tasks through the `locolab.tasks` entry point.
 
-## Train and Play
+## Train and play
 
-Training and playback use Torch and Newton MJWarp. Checkpoints are saved under `logs/z_rl/wuji_hand2_cube_reorient/`.
+### Locomotion
+
+This example trains OmniSmooth to follow changing velocity and turn commands. Playback requires a trained checkpoint.
 
 ```bash
-# Train
-python scripts/z_rl/train.py --task Reorient-Cube-WujiHand2 --physics newton_mjwarp --num_envs 8192 --max_iterations 5000
-
-# Play the latest checkpoint
-python scripts/z_rl/play.py --task Reorient-Cube-WujiHand2 --physics newton_mjwarp --num_envs 1 --viz newton_gl --real-time
-
-# Play in a browser with Studio or Viser
-python scripts/z_rl/play.py --task Reorient-Cube-WujiHand2 --num_envs 16 --studio
-python scripts/z_rl/play.py --task Reorient-Cube-WujiHand2 --num_envs 16 --viser
+task=Velocity-OmniSmooth-WujiHand2
+python scripts/z_rl/train.py --task "$task" --physics newton_mjwarp --num_envs 4096
+python scripts/z_rl/play.py --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
-To play the included checkpoint even after training a new policy, specify its run directory.
+Substitute any [locomotion task ID](docs/locomotion.md#task-catalog) in both commands. Playback selects the latest checkpoint for that task. Use `--checkpoint /path/to/model.pt` to select a specific policy.
 
-<!-- ## Export to wuji-mjlab
+### Cube
 
-Export the latest checkpoint for [wuji-mjlab](https://github.com/wuji-technology/wuji-mjlab). The command writes `policy.onnx` and `config.json` to the run's `exported/` directory.
+Run `git lfs pull` to fetch the included cube checkpoint. You can play it immediately or train a new policy.
 
 ```bash
-python scripts/z_rl/play.py --task Reorient-Cube-WujiHand2 --export_onnx
-``` -->
+python scripts/z_rl/play.py --task Reorient-Cube-WujiHand2 --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
+python scripts/z_rl/train.py --task Reorient-Cube-WujiHand2 --physics newton_mjwarp --num_envs 8192 --max_iterations 5000
+```
 
-<!-- ## License -->
+For browser playback, replace `--viz newton_gl` with `--studio` or `--viser`.
 
-This project uses the [BSD-3-Clause license](LICENSE). Task code adapted from wuji-mjlab is covered by [Apache-2.0](source/wuji_hand_locolab/licenses/wuji-mjlab/LICENSE) and its [NOTICE](source/wuji_hand_locolab/licenses/wuji-mjlab/NOTICE). The Wuji Hand 2 model from wuji-description uses the [MIT license](source/wuji_hand_locolab/wuji_hand_locolab/assets/robots/wuji/Hand2/LICENSE).
+## License
+
+The project uses [BSD-3-Clause](LICENSE). The [hand model](source/wuji_hand_locolab/wuji_hand_locolab/assets/robots/wuji/Hand2/LICENSE) and [locomotion adaptations](docs/locomotion.md#attribution) retain their respective licenses. Code adapted from wuji-mjlab is covered by [Apache-2.0](source/wuji_hand_locolab/licenses/wuji-mjlab/LICENSE) and its [NOTICE](source/wuji_hand_locolab/licenses/wuji-mjlab/NOTICE).

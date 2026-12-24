@@ -1,0 +1,109 @@
+# Wuji Hand 2 locomotion
+
+[Install the extension](../README.md#installation) · [Choose a task](#task-catalog) · [Train and play](#train-and-play) · [Record a rollout](#record-a-rollout) · [Measure contact](#contact-and-tracking)
+
+| Reverse walking | Lateral walking | Recovery from a side fall |
+| :---: | :---: | :---: |
+| ![Hand walking backward](media/reverse.webp) | ![Hand stepping sideways](media/strafe.webp) | ![Hand returning to fingertip support from its side](media/recovery.webp) |
+
+The [main gallery](../README.md#hand-locomotion) shows OmniSmooth, Pivot, both High-Curl gaits and both ground rolls. All clips are simulation rollouts. Walking policies follow velocity commands. The roll and recovery policies start from a task-specific pose.
+
+## Task catalog
+
+Pass one of the following IDs to the Z-RL scripts. LocoLab registers a matching `-Play` environment for each task and selects it during playback.
+
+### Five-finger walking
+
+| Task ID | Motion |
+| --- | --- |
+| `Velocity-Flat-WujiHand2` | Expand the command range in three curriculum stages |
+| `Velocity-Forward-WujiHand2` | Walk forward at a target of 0.12 m/s |
+| `Velocity-Backward-WujiHand2` | Walk backward at 0.09 m/s |
+| `Velocity-Strafe-WujiHand2` | Move laterally at 0.08 m/s |
+| `Velocity-Pivot-WujiHand2` | Turn in place at 0.42 rad/s |
+| `Velocity-Arc-WujiHand2` | Combine 0.10 m/s forward motion with 0.38 rad/s yaw |
+| `Velocity-Smooth-WujiHand2` | Walk forward with stronger action smoothing |
+| `Velocity-FiveFinger-WujiHand2` | Repeatedly load and release each fingertip |
+| `Velocity-Omni-WujiHand2` | Follow changing planar, yaw and stop commands |
+| `Velocity-OmniSmooth-WujiHand2` | Follow the same command range with smoother motion |
+
+### Upright two-finger walking
+
+IM uses the index and middle fingers. MR uses the middle and ring fingers. High steps increase swing clearance. Curl variants reduce the motion of the three unused fingers. Select the pair and curl mode through the task ID so the reset pose, contact sensors and action scales agree.
+
+| Gait | Index and middle | Middle and ring |
+| --- | --- | --- |
+| Standard | `Velocity-Biped-IM-WujiHand2` | `Velocity-Biped-MR-WujiHand2` |
+| High step | `Velocity-Biped-IM-High-WujiHand2` | `Velocity-Biped-MR-High-WujiHand2` |
+| Curled | `Velocity-Biped-IM-Curl-WujiHand2` | `Velocity-Biped-MR-Curl-WujiHand2` |
+| High step, curled | `Velocity-Biped-IM-High-Curl-WujiHand2` | `Velocity-Biped-MR-High-Curl-WujiHand2` |
+
+### Ground rolls and recovery
+
+| Task ID | Motion |
+| --- | --- |
+| `Flip-Forward-WujiHand2` | Roll forward through one turn and settle on the fingertips |
+| `Flip-Side-WujiHand2` | Roll sideways through one turn and settle on the fingertips |
+| `Recovery-Side-WujiHand2` | Return to fingertip support from a side fall |
+
+## Train and play
+
+Run both commands from the repository root. The example trains an upright two-finger gait and plays its latest checkpoint.
+
+```bash
+task=Velocity-Biped-IM-High-Curl-WujiHand2
+python scripts/z_rl/train.py --task "$task" --physics newton_mjwarp --num_envs 4096
+python scripts/z_rl/play.py --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
+```
+
+Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Match the task and its training overrides, including joint offsets, digit scales, action filtering, motor speed limits and the standing pose. The gallery shows policies trained with task-specific settings. Locomotion checkpoints are not bundled.
+
+### Control timing
+
+The simulator steps at 200 Hz. Each policy action lasts four physics steps, or 20 ms. The five-finger velocity policy reads 69 values and produces 20 joint commands in SDK order.
+
+To reproduce the inertial delay used in the five-finger previews, append these four Hydra overrides to the training and playback commands. They delay projected gravity and angular velocity by one control step. Joint feedback and velocity commands stay current.
+
+```bash
+env.observations.policy.projected_gravity.delay_min_lag=1 \
+env.observations.policy.projected_gravity.delay_max_lag=1 \
+env.observations.policy.base_ang_vel.delay_min_lag=1 \
+env.observations.policy.base_ang_vel.delay_max_lag=1
+```
+
+## Record a rollout
+
+The [rollout tool](../scripts/tools/record_hand_rollout.py) uses the registered play environment. It requires OpenCV and SciPy. Video output also requires FFmpeg and a MuJoCo rendering backend. Set `CHECKPOINT` to a trained OmniSmooth checkpoint and pass its matching overrides.
+
+```bash
+task=Velocity-OmniSmooth-WujiHand2
+python scripts/tools/record_hand_rollout.py --task "$task" --checkpoint "$CHECKPOINT" \
+    --physics newton_mjwarp --viz none --course --seed 24 --output outputs/omni
+```
+
+A single trial uses a fixed reset. The tool writes `rollout.mp4`, `trace.npz` and `metrics.json` under the output directory in a folder named after the checkpoint. The video replays recorded poses and checks fingertip locations against the simulation.
+
+For a batch, add `--trials 256 --no-video`. The tool retains randomized resets and writes every trial's scores to `trials.json`. The saved trace represents the first passing trial or the first trial if none pass.
+
+Use `--course` with Flat, Omni or OmniSmooth for four consecutive five-second commands. In a single trial, seed 24 sets the second command to zero. For a fixed forward speed, replace `--course` with `--speed 0.12`. Omit both flags for the other tasks.
+
+## Contact and tracking
+
+In `metrics.json`, check `planar_mae_m_s` and `yaw_mae_rad_s` for tracking error. For five-finger walking, `five_finger_contact` reports ground support for the thumb, index, middle, ring and little finger, in that order. The [offline metrics](../source/wuji_hand_locolab/wuji_hand_locolab/utils/locomotion_metrics.py) score the saved trace.
+
+- **Walking** — Skip the first 0.5 s. Each digit must exceed 0.2 N in at least 10% of moving frames and contribute at least 2.5% of total fingertip load. Unloaded intervals may last up to 0.50 s. Read `moving_duty`, `load_share` and `max_gap_s` for these three measures. A single-frame impulse does not interrupt a long swing.
+- **Stopping** — Score stops of at least 1 s following motion. Allow 0.5 s to settle after the command reaches zero. All five digits must exceed 0.2 N in every scored frame. The target is `stopped_all = 1.0`. A null value means there was no qualifying stop. Use `stopped_duty` to identify individual fingers that lifted.
+- **Upright walking** — Check alternating steps on the designated pair, contact on other links and motion of the three unused fingers.
+
+The five-finger support reward is opt-in through `env.rewards.five_finger_support.weight`. A nonzero `env.actions.joint_pos.stand_alpha` enables a separate standing target.
+
+## Implementation
+
+- [Velocity configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/velocity/config/wuji_hand2) and [roll and recovery configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/flip/config/wuji_hand2) bind each environment to its Z-RL runner. Flat walking uses LocoLab's curriculum checkpoint support to restore the command ranges and control step.
+- [Hand2 assets](../source/wuji_hand_locolab/wuji_hand_locolab/assets/robots/wuji/Hand2) share one mesh set. Five-finger walking, rolls and recovery use `right_free.xml` with the WH120 drive model. Upright walking uses `right_floating.xml` with the native Hand2 drives. Cube reorientation uses a fixed mount.
+
+Run `python -m pytest -q tests` in the installed environment to check task registration, assets, observation and action conventions, and rollout scoring.
+
+## Attribution
+
+Hand locomotion and ground rolls adapt [MIT-licensed code](../source/wuji_hand_locolab/licenses/wuji-isaaclab-exp/LICENSE) from wuji-isaaclab-exp. The two-finger poses and timing draw on [Project SuperDex](../source/wuji_hand_locolab/licenses/project-superdex/ADAPTATION) under [Apache-2.0](../source/wuji_hand_locolab/licenses/project-superdex/LICENSE). See the [notice](../source/wuji_hand_locolab/licenses/project-superdex/NOTICE).
