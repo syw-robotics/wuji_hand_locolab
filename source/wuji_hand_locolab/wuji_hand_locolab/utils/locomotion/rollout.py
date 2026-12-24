@@ -13,24 +13,6 @@ import torch
 
 from .metrics import TIP_CONTACT_N, check_motion
 
-# Pack consecutive frames into one device buffer. Optional fields form a suffix:
-# ground rolls have neither, velocity tasks add command, and upright gaits add nonfoot.
-_FRAME_FIELDS = {
-    "position": 3,
-    "xyzw": 4,
-    "joints": 20,
-    "gravity": 3,
-    "linear": 3,
-    "angular": 3,
-    "forces": 5,
-    "palm": 1,
-    "action": 20,
-    "sites": 15,
-}
-_VELOCITY_FIELDS = {**_FRAME_FIELDS, "command": 3}
-_BIPED_FIELDS = {**_VELOCITY_FIELDS, "nonfoot": 1}
-_LAYOUTS = {sum(fields.values()): fields for fields in (_FRAME_FIELDS, _VELOCITY_FIELDS, _BIPED_FIELDS)}
-
 
 def registered_tasks() -> list[str]:
     """Return the training IDs with a registered Hand2 locomotion play environment."""
@@ -59,9 +41,7 @@ def command_course(count: int, seed: int) -> np.ndarray:
 
 
 @torch.inference_mode()
-def simulate(
-    env, runner, checkpoint: Path, steps: int, course: np.ndarray | None = None
-) -> list[dict[str, np.ndarray]]:
+def simulate(env, policy, steps: int, course: np.ndarray | None = None) -> list[dict[str, np.ndarray]]:
     """Run deterministic policy inference until each environment resets or the step budget runs out.
 
     The course has shape (commands, environments, 3) in m/s, m/s and rad/s. Each command lasts five seconds
@@ -71,7 +51,7 @@ def simulate(
     from isaaclab.envs.mdp import root_pos_w
     from isaaclab.managers import SceneEntityCfg
 
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS, TIP_SENSOR_NAMES
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import TIP_SENSOR_NAMES, TIP_SITE_NAMES
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import (
         COMMAND,
         FINGERS,
@@ -79,8 +59,6 @@ def simulate(
     )
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp import ground_loads, palm_on_ground
 
-    runner.load(str(checkpoint), map_location=env.device)
-    policy = runner.get_inference_policy(device=env.device)
     obs, _ = env.reset()
     raw = env.unwrapped
     # FrameTransformer can otherwise expose the preceding episode at reset.
@@ -91,28 +69,27 @@ def simulate(
     if robot.is_fixed_base:
         raise RuntimeError("Expected the floating hand.")
     site_names = raw.scene["sites"].data.target_frame_names
-    if list(site_names) != [f"r_{digit}_tip" for digit in DIGITS]:
+    if list(site_names) != TIP_SITE_NAMES:
         raise RuntimeError(f"Unexpected site order {site_names}")
 
     # Resolve fresh selectors once per scene. Full ordered selections can stay as slices.
     joints = FINGERS.copy()
-    tips = TIP_CONTACT.copy()
     if pair:
         from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.biped import other_load
 
         tips = SceneEntityCfg("ground_contact", body_names=TIP_SENSOR_NAMES, preserve_order=True)
         palm_links = SceneEntityCfg("ground_contact", body_names=["r_mount", "r_wrist"])
-        palm_links.resolve(raw.scene)
-        palm_links.finalize(env.device)
         other = raw.termination_manager.get_term_cfg("nonfoot").params["sensor_cfg"]
-    for selector in (joints, tips):
+        selectors = (joints, tips, palm_links)
+    else:
+        tips = TIP_CONTACT.copy()
+        selectors = (joints, tips)
+    for selector in selectors:
         selector.resolve(raw.scene)
         selector.finalize(env.device)
     contact = raw.scene[tips.name]
-    command_manager = getattr(raw, "command_manager", None)
-    twist = (
-        command_manager.get_command(COMMAND) if command_manager and COMMAND in command_manager.active_terms else None
-    )
+    commands = raw.command_manager
+    twist = commands.get_command(COMMAND) if COMMAND in commands.active_terms else None
     if course is not None:
         if twist is None or pair or course.shape not in ((4, env.num_envs, 3), (steps, env.num_envs, 3)):
             raise ValueError("The command course requires a flat hand velocity policy.")
@@ -159,10 +136,8 @@ def simulate(
             fields["nonfoot"] = other_load(raw, other)[:, None]
         if step == 0:
             layout = {key: value.shape[1] for key, value in fields.items()}
-            width = sum(layout.values())
-            if tuple(layout.items()) != tuple(_LAYOUTS.get(width, {}).items()):
-                raise ValueError(f"Unexpected hand state layout: {layout}")
-            samples = fields["position"].new_empty((steps, env.num_envs, width))
+            # Copy the live simulation views into one device buffer. Transfer only after the rollout.
+            samples = fields["position"].new_empty((steps, env.num_envs, sum(layout.values())))
         torch.cat(tuple(fields.values()), dim=1, out=samples[step])
         obs, _, done, info = env.step(action)
         policy.reset(done)
@@ -170,34 +145,34 @@ def simulate(
         ends[step, :, 1].copy_(info["time_outs"])
         if env.num_envs == 1 and done[0].item():
             break
-    states = samples[: step + 1].cpu().numpy()
-    terminal = ends[: step + 1].cpu().numpy()
+    return first_episodes(samples[: step + 1].cpu().numpy(), ends[: step + 1].cpu().numpy(), layout, raw.step_dt)
+
+
+def first_episodes(
+    states: np.ndarray, ends: np.ndarray, layout: dict[str, int], dt: float
+) -> list[dict[str, np.ndarray]]:
+    """Split the sampled columns once, then keep each world's first episode through its last pre-reset frame.
+
+    The first two axes are time and environment. The last axis of ``ends`` holds done and timeout flags.
+    """
+    columns = np.split(states, np.cumsum(list(layout.values()))[:-1], axis=2)
+    fields = dict(zip(layout, columns, strict=True))
+    fields["sites"] = fields["sites"].reshape(*states.shape[:2], 5, 3)
+    fields["palm"] = fields["palm"].squeeze(-1)
+    if "nonfoot" in fields:
+        fields["nonfoot"] = fields["nonfoot"].squeeze(-1)
     traces = []
-    for i in range(env.num_envs):
-        resets = np.flatnonzero(terminal[:, i, 0])
+    for i in range(states.shape[1]):
+        resets = np.flatnonzero(ends[:, i, 0])
         n = int(resets[0]) + 1 if len(resets) else len(states)
-        trace = unpack(states[:n, i], raw.step_dt, bool(terminal[n - 1, i, 1]))
+        if not np.isfinite(states[:n, i]).all():
+            raise ValueError("Non-finite policy rollout")
+        trace = {name: values[:n, i] for name, values in fields.items()}
+        trace["dt"] = np.array(dt)
+        trace["timeout"] = np.array(ends[n - 1, i, 1])
         trace["terminated"] = np.array(bool(len(resets)) and not bool(trace["timeout"]))
         traces.append(trace)
     return traces
-
-
-def unpack(states: np.ndarray, dt: float, timeout: bool) -> dict[str, np.ndarray]:
-    """Split a two-dimensional buffer into named views in the original sampling order."""
-    if states.ndim != 2 or states.shape[1] not in _LAYOUTS:
-        raise ValueError(f"Unexpected hand state shape {states.shape}. Expected widths {tuple(_LAYOUTS)}.")
-    if not np.isfinite(states).all():
-        raise ValueError("Non-finite policy rollout")
-    layout = _LAYOUTS[states.shape[1]]
-    offsets = np.cumsum(list(layout.values()))[:-1]
-    trace = dict(zip(layout, np.split(states, offsets, axis=1), strict=True))
-    trace["sites"] = trace["sites"].reshape(-1, 5, 3)
-    trace["palm"] = trace["palm"][:, 0]
-    if "nonfoot" in trace:
-        trace["nonfoot"] = trace["nonfoot"][:, 0]
-    trace["dt"] = np.array(dt)
-    trace["timeout"] = np.array(timeout)
-    return trace
 
 
 def save_trial_metrics(dst: Path, trials: list[dict]) -> tuple[int, dict]:

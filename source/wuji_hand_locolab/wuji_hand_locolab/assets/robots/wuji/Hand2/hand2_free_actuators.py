@@ -37,7 +37,6 @@ _FREE_DRIVE = {
 
 if list(_FREE_DRIVE) != HAND2_JOINT_SDK_NAMES:
     raise ValueError("WH120 drives must match the native Hand2 SDK order.")
-JOINT_NAMES = HAND2_JOINT_SDK_NAMES
 
 NO_LOAD_SPEED = {name: drive[5] for name, drive in _FREE_DRIVE.items()}
 
@@ -46,7 +45,7 @@ STANCE_JOINT_POS = {name: drive[6] for name, drive in _FREE_DRIVE.items()}
 
 FREE_HAND_ACTUATORS = {
     "fingers": ImplicitActuatorCfg(
-        joint_names_expr=JOINT_NAMES,
+        joint_names_expr=HAND2_JOINT_SDK_NAMES,
         stiffness={name: drive[0] for name, drive in _FREE_DRIVE.items()},
         damping={name: drive[1] for name, drive in _FREE_DRIVE.items()},
         joint_effort_limit={name: drive[2] for name, drive in _FREE_DRIVE.items()},

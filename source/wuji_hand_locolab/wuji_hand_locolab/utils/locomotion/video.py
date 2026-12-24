@@ -111,8 +111,8 @@ def render(
 
     from locolab.utils.viewer.assets import load_mjcf_model
     from locolab.utils.viewer.utils import xyzw_to_wxyz
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import TIP_SITE_NAMES
 
     width, height = 1280, 720
     biped = task.startswith("Velocity-Biped")
@@ -152,7 +152,7 @@ def render(
     data = mujoco.MjData(model)
     joints = [int(model.joint(name).qposadr[0]) for name in JOINT_NAMES]
     quaternions = xyzw_to_wxyz(trace["xyzw"])
-    sites = [model.site(f"r_{digit}_tip").id for digit in DIGITS]
+    sites = [model.site(name).id for name in TIP_SITE_NAMES]
     camera = mujoco.MjvCamera()
     mujoco.mjv_defaultCamera(camera)
     walk = task.startswith("Velocity")

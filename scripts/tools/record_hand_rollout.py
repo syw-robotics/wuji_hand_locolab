@@ -14,6 +14,10 @@ import json
 import os
 from pathlib import Path
 
+# MuJoCo selects its GL backend on import, including indirect imports through the asset viewer.
+if not os.environ.get("DISPLAY"):
+    os.environ.setdefault("MUJOCO_GL", "egl")
+
 import numpy as np
 
 from isaaclab.app import add_launcher_args, launch_simulation
@@ -58,24 +62,23 @@ def main() -> None:
     parser.add_argument("--task", required=True, choices=registered_tasks())
     parser.add_argument("--checkpoint", type=Path, nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--speed", type=float, help="Forward speed for Flat, Omni or OmniSmooth in m/s (default 0.12).")
+    command = parser.add_mutually_exclusive_group()
+    command.add_argument("--speed", type=float, help="Forward speed for Flat, Omni or OmniSmooth (default 0.12 m/s).")
+    command.add_argument(
+        "--course", action="store_true", help="Run Flat, Omni or OmniSmooth with four five-second velocity commands."
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--num_envs", "--trials", type=int, default=1, help="Use multiple randomized Play resets and report each trial."
     )
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--no-video", action="store_true")
-    parser.add_argument(
-        "--course", action="store_true", help="Run Flat, Omni or OmniSmooth with four five-second velocity commands."
-    )
     add_launcher_args(parser)
     args, overrides = setup_preset_cli(parser)
     if args.num_envs <= 0:
         parser.error("Use a positive number of trials.")
-    if args.course and (args.speed is not None or not args.task.startswith(("Velocity-Flat", "Velocity-Omni"))):
-        parser.error("--course requires Flat, Omni or OmniSmooth without --speed.")
-    if args.speed is not None and not args.task.startswith(("Velocity-Flat", "Velocity-Omni")):
-        parser.error("Only Flat, Omni and OmniSmooth accept --speed.")
+    if (args.course or args.speed is not None) and not args.task.startswith(("Velocity-Flat", "Velocity-Omni")):
+        parser.error("Only Flat, Omni and OmniSmooth accept --speed or --course.")
     if args.speed is None:
         args.speed = 0.12
     if args.task.startswith("Velocity") and args.num_envs > 1 and args.speed == 0:
@@ -85,7 +88,7 @@ def main() -> None:
     # LocoLab resolves args.task in place. Keep the training ID for metrics and video labels.
     task = args.task
     cfg, agent_cfg = resolve_play_config(args, overrides)
-    cfg.restore_checkpoint(args.checkpoint, overrides, for_play=True)
+    load_cfg = cfg.restore_checkpoint(args.checkpoint, overrides, for_play=True)
     configure(args, cfg)
     output = args.output.resolve()
     output.mkdir(exist_ok=True, parents=True)
@@ -102,14 +105,18 @@ def main() -> None:
                 dst = output / ckpt.stem
                 dst.mkdir(parents=True, exist_ok=True)
                 env.unwrapped.seed(args.seed)
-                traces = simulate(env, runner, ckpt.resolve(strict=True), steps, course)
+                runner.load(str(ckpt.resolve(strict=True)), load_cfg=load_cfg, map_location="cpu")
+                policy = runner.get_inference_policy(device=env.device)
+                traces = simulate(env, policy, steps, course)
                 trials = [evaluate_trace(task, t, args.speed, args.course) for t in traces]
                 i, result = save_trial_metrics(dst, trials)
                 trace = traces[i]
                 label = f"   /   trial {i + 1} of {len(trials)}" if len(trials) > 1 else ""
+                with ckpt.open("rb") as file:
+                    digest = hashlib.file_digest(file, "sha256").hexdigest()
                 result.update(
                     checkpoint=str(ckpt),
-                    checkpoint_sha256=hashlib.sha256(ckpt.read_bytes()).hexdigest(),
+                    checkpoint_sha256=digest,
                     task=task,
                     seed=args.seed,
                     iteration=runner.current_learning_iteration,
@@ -122,7 +129,6 @@ def main() -> None:
         finally:
             env.close()
     if not args.no_video:
-        os.environ.setdefault("MUJOCO_GL", "egl")
         from locolab.utils.viewer.assets import robot_mjcf_path
         from wuji_hand_locolab.utils.locomotion.video import render
 

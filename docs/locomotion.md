@@ -58,7 +58,7 @@ python scripts/z_rl/play.py --task "$task" --physics newton_mjwarp --num_envs 1 
 
 Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Use the task ID from training. The gallery shows policies trained with task-specific settings. Locomotion checkpoints are not bundled.
 
-Keep the run's `params/env.yaml` alongside the checkpoint. Both `play.py` and the rollout tool use LocoLab's `restore_checkpoint` hook to recover joint scales and offsets, action filtering, motor speed limits, standing and landing settings, IMU delays and the two-finger gait period. Explicit Hydra overrides take precedence. When the file is missing, supply the training overrides on the command line. The play scene retains its own reset events, commands and noise settings.
+Keep the run's `params/env.yaml` beside the checkpoint. Both `play.py` and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, action scales and offsets, velocity and action filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. Supply the training overrides yourself when the file is missing or when using `play.py --train_env_cfg`.
 
 Add `--export_onnx` to the play command to write the normalized actor to `exported/policy.onnx` beside the checkpoint. For locomotion, keep the control settings with the actor. The cube task has its own wuji-mjlab deployment format.
 

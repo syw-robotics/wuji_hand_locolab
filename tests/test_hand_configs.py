@@ -49,6 +49,8 @@ def test_smooth_command_profiles(variant, alpha, play):
 def test_native_zrl_registration(task, suffix):
     from z_rl.adaptor.isaaclab import ZRlOnPolicyRunnerCfg
 
+    from isaaclab_newton.envs.mdp import solver_fault, zero_reward_on_solver_fault
+
     name = task + suffix
     spec = gym.spec(name)
     assert spec.kwargs["env_cfg_entry_point"].startswith("wuji_hand_locolab.")
@@ -60,6 +62,9 @@ def test_native_zrl_registration(task, suffix):
     assert isinstance(runner, ZRlOnPolicyRunnerCfg)
     assert not runner.resume
     assert env.terminations.time_out.func is loco_mdp.time_out
+    assert any(term.func is solver_fault for term in vars(env.terminations).values() if term is not None)
+    assert next(reversed(vars(env.rewards))) == "solver_fault"
+    assert env.rewards.solver_fault.func is zero_reward_on_solver_fault and env.rewards.solver_fault.weight != 0
     assert env.rewards.action_rate_l2.func is loco_mdp.action_rate_l2
     assert runner.algorithm.optimizer == "adam"
     assert not runner.algorithm.symmetry_augmentation
@@ -167,22 +172,36 @@ def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path
     task = "Velocity-OmniSmooth-WujiHand2"
     cfg, _ = resolve_task_config(task + "-Play", "z_rl_cfg_entry_point", overrides=[])
     checkpoint = tmp_path / "model.pt"
+    stance = dict(cfg.scene.robot.init_state.joint_pos)
+    stance[JOINT_NAMES[0]] = 0.27
     saved = {
         "actions": {"joint_pos": {"alpha": 0.73, "digit_scale": (1.0, 0.5, 0.8, 1.1, 1.2)}},
-        "observations": {"policy": {"base_ang_vel": {"delay_min_lag": 1, "delay_max_lag": 1}}},
-        "scene": {"num_envs": 4096},
+        "observations": {
+            "policy": {
+                "base_ang_vel": {"delay_min_lag": 1, "delay_max_lag": 1},
+                "joint_vel": {"scale": 0.18, "params": {"lowpass_cutoff_hz": 70.0}},
+            }
+        },
+        "scene": {"num_envs": 4096, "robot": {"init_state": {"joint_pos": stance}}},
     }
     dump_yaml(str(tmp_path / "params/env.yaml"), saved)
     previous = cfg.actions.joint_pos.alpha
-    cfg.restore_checkpoint(checkpoint, [])
+    assert cfg.restore_checkpoint(checkpoint, []) is None
     assert cfg.actions.joint_pos.alpha == previous
-    cfg.restore_checkpoint(checkpoint, ["env.actions.joint_pos.alpha=0.2"], for_play=True)
+    overrides = ["env.actions.joint_pos.alpha=0.2", f"env.scene.robot.init_state.joint_pos.{JOINT_NAMES[0]}=0.12"]
+    cfg.scene.robot.init_state.joint_pos[JOINT_NAMES[0]] = 0.12
+    load_cfg = cfg.restore_checkpoint(checkpoint, overrides, for_play=True)
+    assert cfg.scene.robot.init_state.joint_pos[JOINT_NAMES[0]] == 0.12
+    assert load_cfg == {"actor": True, "iteration": True}
     assert cfg.actions.joint_pos.alpha == previous
     assert cfg.actions.joint_pos.digit_scale == (1.0, 0.5, 0.8, 1.1, 1.2)
     assert cfg.observations.policy.base_ang_vel.delay_min_lag == cfg.observations.policy.base_ang_vel.delay_max_lag == 1
     assert cfg.scene.num_envs == 1 and not cfg.observations.policy.enable_corruption
     cfg.restore_checkpoint(checkpoint, [], for_play=True)
     assert cfg.actions.joint_pos.alpha == 0.73
+    assert cfg.scene.robot.init_state.joint_pos == stance
+    assert cfg.observations.policy.joint_vel.scale == 0.18
+    assert cfg.observations.policy.joint_vel.params["lowpass_cutoff_hz"] == 70.0
 
 
 def test_cannot_mix_checkpoints_with_different_action_settings(tmp_path):
@@ -203,7 +222,7 @@ def test_biped_play_restores_the_clock_for_the_matching_pair(tmp_path):
 
     cfg, _ = resolve_task_config("Velocity-Biped-MR-Curl-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
     checkpoint = tmp_path / "model.pt"
-    cfg.restore_checkpoint(checkpoint, [], for_play=True)
+    assert cfg.restore_checkpoint(checkpoint, [], for_play=True) == {"actor": True, "iteration": True}
     clock = {"params": {"period": 0.28}}
     saved = {
         "pair": "MR",

@@ -303,6 +303,8 @@ def test_ground_tracking_wraps_yaw_and_ignores_resets():
     torch.testing.assert_close(measure(-math.pi + 0.002), target)
     xy[:, :2] += 0.1
     assert (measure(0.0) < 1.5).all()
+    xy[1, 0] = torch.nan
+    measure(0.0)
     reward.reset(torch.tensor([1]))
     xy[1, 0] = -5.0
     result = measure(0.0)
@@ -342,6 +344,9 @@ def test_fingertip_steps_distinguish_dragging_taps_and_swings():
     assert not measure(1, 0).any()
     xyz[..., 0] += 0.002
     assert (measure(1, 0) > 0.9).all()
+    measure(1, torch.nan)
+    reward.reset()
+    assert not measure(1, 0).any()
 
 
 def test_joint_jerk_sample_rate_and_partial_reset():
@@ -359,6 +364,11 @@ def test_joint_jerk_sample_rate_and_partial_reset():
     reward.reset(torch.tensor([1]))
     q.fill_(0.16 + 3000 * env.step_dt**3)
     torch.testing.assert_close(reward(env, 3000.0), torch.tensor([1.0, 0.0]))
+    q[1] = torch.nan
+    reward(env, 3000.0)
+    reward.reset(torch.tensor([1]))
+    q[1].zero_()
+    assert torch.isfinite(reward(env, 3000.0)).all()
 
 
 def test_biped_clearance_tracks_loaded_marker_and_smooth_swing():
@@ -585,3 +595,26 @@ def test_ground_support_ignores_single_frame_contact_and_resets_per_environment(
     reward.reset(torch.tensor([0]))
     assert not reward.unloaded[0].any() and reward.duty[1].min() > 0.5
     assert not reward.moving[0]
+
+
+def test_solver_fault_discards_only_the_affected_world_reward():
+    import warp as wp
+
+    from isaaclab.managers import RewardManager, RewardTermCfg
+
+    from isaaclab_newton.envs.mdp import solver_fault, zero_reward_on_solver_fault
+
+    velocity = torch.tensor([0.5, torch.nan])
+    faults = wp.from_torch(~velocity.isfinite())
+    backend = SimpleNamespace(get_non_finite_worlds=lambda: faults)
+    sim = SimpleNamespace(is_playing=lambda: True, backend_manager=backend)
+    env = SimpleNamespace(sim=sim, device="cpu", num_envs=2)
+    env.reward_manager = RewardManager(
+        {
+            "speed": RewardTermCfg(func=lambda env: velocity, weight=2.0),
+            "solver_fault": RewardTermCfg(func=zero_reward_on_solver_fault, weight=1.0),
+        },
+        env,
+    )
+    assert solver_fault(env).tolist() == [False, True]
+    torch.testing.assert_close(env.reward_manager.compute(0.02), torch.tensor([0.02, 0.0]))

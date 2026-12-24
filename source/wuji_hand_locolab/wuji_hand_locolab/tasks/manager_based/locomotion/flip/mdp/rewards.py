@@ -15,13 +15,13 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from isaaclab.envs.mdp import base_pos_z
 from isaaclab.managers import SceneEntityCfg
 
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.observations import (
     ROBOT,
     fingertip_clearance,
     ground_loads,
-    root_clearance,
 )
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.rewards import posture
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.terminations import palm_on_ground
@@ -86,7 +86,7 @@ def standing_height(
 ) -> torch.Tensor:
     """Penalize the squared error in root height [m^2], except between ``before_s`` and ``after_s``."""
     time = episode_time(env)
-    error = (target_height - root_clearance(env, asset_cfg).squeeze(-1)).square()
+    error = (target_height - base_pos_z(env, asset_cfg).squeeze(-1)).square()
     return error * ((time < before_s) | (time > after_s))
 
 

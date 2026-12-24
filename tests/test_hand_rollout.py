@@ -10,22 +10,36 @@ from wuji_hand_locolab.utils.locomotion import metrics as scoring
 from wuji_hand_locolab.utils.locomotion import rollout as recorder
 
 
-@pytest.mark.parametrize("width", [77, 80, 81])
-def test_trace_layout_preserves_sample_order(width):
-    states = np.arange(3 * width, dtype=np.float32).reshape(3, width)
-    trace = recorder.unpack(states, 0.02, False)
-    assert trace["sites"].shape == (3, 5, 3)
-    assert trace["palm"].shape == (3,)
-    assert ("command" in trace) == (width >= 80)
-    assert ("nonfoot" in trace) == (width == 81)
-    fields = [v.reshape(3, -1) for v in trace.values() if v.ndim]
-    np.testing.assert_array_equal(np.concatenate(fields, axis=1), states)
+def walking_trace(n, biped=False):
+    """Build a zeroed velocity trace with the same column names as the sampler."""
+    layout = dict(
+        position=3, xyzw=4, joints=20, gravity=3, linear=3, angular=3, forces=5, palm=1, action=20, sites=15, command=3
+    )
+    if biped:
+        layout["nonfoot"] = 1
+    states = np.zeros((n, 1, sum(layout.values())))
+    return recorder.first_episodes(states, np.zeros((n, 1, 2), dtype=bool), layout, 0.02)[0]
 
 
-@pytest.mark.parametrize("width", [76, 78, 79, 82])
-def test_rejects_incomplete_and_unknown_trace_layouts(width):
-    with pytest.raises(ValueError, match="shape"):
-        recorder.unpack(np.zeros((3, width)), 0.02, False)
+@pytest.mark.parametrize("extra", [{}, {"command": 3}, {"command": 3, "nonfoot": 1}])
+def test_first_episodes_keep_sample_order_and_independent_reset_times(extra):
+    layout = dict(position=3, sites=15, palm=1, **extra)
+    states = np.arange(3 * 2 * sum(layout.values()), dtype=np.float32).reshape(3, 2, -1)
+    ends = np.zeros((3, 2, 2), dtype=bool)
+    ends[1, 0, 0] = True
+    ends[2, 1] = True
+    states[2, 0] = np.nan  # Already in the next episode.
+    early, full = recorder.first_episodes(states, ends, layout, 0.02)
+    assert early["terminated"] and not early["timeout"]
+    assert full["timeout"] and not full["terminated"]
+    for i, trace in enumerate((early, full)):
+        n = 2 + i
+        assert trace["sites"].shape == (n, 5, 3) and trace["palm"].shape == (n,)
+        columns = [trace[key].reshape(n, -1) for key in layout]
+        np.testing.assert_array_equal(np.concatenate(columns, axis=1), states[:n, i])
+    states[0, 1] = np.nan
+    with pytest.raises(ValueError, match="Non-finite"):
+        recorder.first_episodes(states, ends, layout, 0.02)
 
 
 def rotation(axis, fraction):
@@ -126,7 +140,7 @@ def test_specialist_heading(mode, twist):
     zero = np.zeros(n)
     x = np.cumsum(twist[0] * np.cos(angle) - twist[1] * np.sin(angle)) * 0.02
     y = np.cumsum(twist[0] * np.sin(angle) + twist[1] * np.cos(angle)) * 0.02
-    trace = recorder.unpack(np.zeros((n, 80)), 0.02, False)
+    trace = walking_trace(n)
     trace["position"][:, :2] = np.column_stack((x, y))
     trace["xyzw"] = np.column_stack((zero, zero, np.sin(angle / 2), np.cos(angle / 2)))
     trace["gravity"][:, 2] = -1
@@ -181,7 +195,7 @@ def test_inset_uses_initial_heading_and_one_scale_for_both_axes():
 @pytest.mark.parametrize("pair,feet", [("IM", [1, 2]), ("MR", [2, 3])])
 def test_biped_scoring_requires_lift_and_alternation(pair, feet):
     n = 400
-    trace = recorder.unpack(np.zeros((n, 81)), 0.02, False)
+    trace = walking_trace(n, biped=True)
     trace["xyzw"][:, 3] = 1
     trace["gravity"][:, 2] = -1
     trace["command"][:, 1] = trace["linear"][:, 1] = 0.11
@@ -218,7 +232,7 @@ def test_footwork_counts_only_complete_short_unloads():
 
 
 def test_five_finger_requires_sustained_load_after_release():
-    trace = recorder.unpack(np.zeros((400, 80)), 0.02, False)
+    trace = walking_trace(400)
     trace["xyzw"][:, 3] = 1
     trace["gravity"][:, 2] = -1
     trace["command"][:, 0] = trace["linear"][:, 0] = 0.12
@@ -237,7 +251,7 @@ def test_five_finger_requires_sustained_load_after_release():
 
 
 def test_idle_finger_positions_ignore_rigid_wrist_motion():
-    trace = recorder.unpack(np.zeros((400, 81)), 0.02, False)
+    trace = walking_trace(400, biped=True)
     angle = np.arange(400) * 0.1
     trace["xyzw"][:, 2:] = np.stack((np.sin(angle / 2), np.cos(angle / 2)), axis=1)
     trace["position"][:, 0] = angle
@@ -256,7 +270,7 @@ def test_idle_finger_positions_ignore_rigid_wrist_motion():
 
 
 def test_support_and_repeated_liftoff_are_distinct():
-    trace = recorder.unpack(np.zeros((400, 80)), 0.02, False)
+    trace = walking_trace(400)
     trace["forces"][:] = 1.0
     m = scoring.measure_five_finger(trace)
     assert m["all_supported"] and not m["five_active"]
@@ -265,7 +279,7 @@ def test_support_and_repeated_liftoff_are_distinct():
 
 
 def test_initial_support_digest_excludes_only_the_three_free_fingers():
-    trace = recorder.unpack(np.zeros((400, 81)), 0.02, False)
+    trace = walking_trace(400, biped=True)
     trace["xyzw"][:, 3] = 1.0
     trace["gravity"][:, 2] = -1.0
     trace["command"][:, 1] = 0.11

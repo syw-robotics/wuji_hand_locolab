@@ -34,6 +34,7 @@ HAND2_JOINT_SDK_NAMES = list(HAND2_DRIVE)
 HAND2_POSITION_SCALE = {name: 0.25 * limit / kp for name, (kp, _, limit) in HAND2_DRIVE.items()}
 
 DIGITS = ("thumb", "index_finger", "middle_finger", "ring_finger", "pinky")
+TIP_SITE_NAMES = [f"r_{digit}_tip" for digit in DIGITS]
 TIP_LINK_NAMES = [f"r_{digit}_distal" for digit in DIGITS]
 # The native hand has a separate sensor pad. WH120 merges the pad into its distal link.
 TIP_SENSOR_NAMES = [f"r_{digit}_{part}" for digit in DIGITS for part in ("distal", "tip_sensor_frame")]
@@ -83,8 +84,7 @@ def fingertip_frames_cfg(robot: LocoLabArticulationCfg) -> FrameTransformerCfg:
     xml_path = robot_mjcf_path(robot)
     xml = ElementTree.parse(xml_path)
     frames = []
-    for digit, link in zip(DIGITS, TIP_LINK_NAMES, strict=True):
-        name = f"r_{digit}_tip"
+    for name, link in zip(TIP_SITE_NAMES, TIP_LINK_NAMES, strict=True):
         site = xml.find(f".//body[@name='{link}']/site[@name='{name}']")
         if site is None:
             raise ValueError(f"Missing fingertip {name} on {link} in {xml_path}")

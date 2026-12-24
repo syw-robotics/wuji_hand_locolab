@@ -8,6 +8,8 @@ from isaaclab.envs.mdp.commands import UniformVelocityCommandCfg
 from isaaclab.envs.mdp.events import *  # noqa: F401, F403
 from isaaclab.envs.mdp.observations import *  # noqa: F401, F403
 
+from isaaclab_newton.envs.mdp import solver_fault
+
 from locolab.tasks.manager_based.locomotion.velocity.mdp.events import randomize_encoder_bias
 
 from . import biped

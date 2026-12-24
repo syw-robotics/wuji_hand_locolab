@@ -11,7 +11,7 @@ from isaaclab.utils.noise import UniformNoiseCfg
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
 
-from . import ACTION, COMMAND, FINGERS, GAIT_PERIOD, TIP_CONTACT, pair_selectors
+from . import ACTION, COMMAND, FINGERS, GAIT_PERIOD, TIP_CONTACT
 
 LAST_ACTION = ObservationTermCfg(func=mdp.last_action, params={"action_name": ACTION})
 
@@ -38,9 +38,7 @@ class PolicyCfg(ObservationGroupCfg):
     last_action = LAST_ACTION
     command = TWIST
 
-    def __post_init__(self) -> None:
-        self.enable_corruption = True
-        self.concatenate_terms = True
+    enable_corruption = True
 
 
 @configclass
@@ -54,15 +52,11 @@ class CriticCfg(ObservationGroupCfg):
     last_action = LAST_ACTION
     command = TWIST
     base_lin_vel = ObservationTermCfg(func=mdp.root_link_lin_vel_b)
-    root_height = ObservationTermCfg(func=mdp.root_clearance)
+    root_height = ObservationTermCfg(func=mdp.base_pos_z)
     fingertip_contact = ObservationTermCfg(func=mdp.fingertip_contact, params={"sensor_cfg": TIP_CONTACT})
     fingertip_height = ObservationTermCfg(func=mdp.fingertip_clearance)
     fingertip_pos = ObservationTermCfg(func=mdp.fingertip_pos_b)
     fingertip_air_time = ObservationTermCfg(func=mdp.fingertip_air_time, params={"sensor_cfg": TIP_CONTACT})
-
-    def __post_init__(self) -> None:
-        self.enable_corruption = False
-        self.concatenate_terms = True
 
 
 @configclass
@@ -79,7 +73,7 @@ class BipedPolicyCfg(ObservationGroupCfg):
 
     base_ang_vel = ObservationTermCfg(func=mdp.base_ang_vel, noise=UniformNoiseCfg(n_min=-0.12, n_max=0.12))
     projected_gravity = ObservationTermCfg(func=mdp.projected_gravity, noise=UniformNoiseCfg(n_min=-0.008, n_max=0.008))
-    command = ObservationTermCfg(func=mdp.generated_commands, params={"command_name": COMMAND})
+    command = TWIST
     phase = ObservationTermCfg(func=mdp.biped.walking_clock, params={"command_name": COMMAND, "period": GAIT_PERIOD})
     joint_pos = ObservationTermCfg(
         func=mdp.joint_pos_rel, params={"asset_cfg": FINGERS}, noise=UniformNoiseCfg(n_min=-0.008, n_max=0.008)
@@ -92,9 +86,7 @@ class BipedPolicyCfg(ObservationGroupCfg):
     )
     last_action = ObservationTermCfg(func=mdp.last_action)
 
-    def __post_init__(self) -> None:
-        self.enable_corruption = True
-        self.concatenate_terms = True
+    enable_corruption = True
 
 
 @configclass
@@ -102,12 +94,10 @@ class BipedCriticCfg(BipedPolicyCfg):
     """The actor's inputs without noise, plus root velocity, root height and the ground load of each walking finger."""
 
     base_lin_vel = ObservationTermCfg(func=mdp.root_link_lin_vel_b)
-    base_height = ObservationTermCfg(func=mdp.root_clearance)
-    load = ObservationTermCfg(func=mdp.biped.foot_forces, params={"sensor_cfg": pair_selectors("IM")[0]}, scale=0.1)
+    base_height = ObservationTermCfg(func=mdp.base_pos_z)
+    load = ObservationTermCfg(func=mdp.biped.foot_forces, scale=0.1)
 
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        self.enable_corruption = False
+    enable_corruption = False
 
 
 @configclass

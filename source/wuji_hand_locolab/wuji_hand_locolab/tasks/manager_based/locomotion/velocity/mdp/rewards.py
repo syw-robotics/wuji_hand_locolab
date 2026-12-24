@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from isaaclab.envs.mdp import flat_orientation_l2, joint_pos_rel
+from isaaclab.envs.mdp import base_pos_z, flat_orientation_l2, joint_pos_rel
 from isaaclab.managers import ManagerTermBase, SceneEntityCfg
 from isaaclab.utils import index_fill_
 from isaaclab.utils.math import wrap_to_pi
@@ -28,7 +28,6 @@ from .observations import (
     fingertip_contact,
     fingertip_velocity_xy,
     ground_loads,
-    root_clearance,
     root_link_lin_vel_b,
     support_margin,
 )
@@ -55,8 +54,8 @@ def track_planar_velocity(
 def stance_height(
     env: ManagerBasedRLEnv, target_height: float, std: float, asset_cfg: SceneEntityCfg = ROBOT
 ) -> torch.Tensor:
-    """Reward a root height near ``target_height`` above the environment origin [m] using an exponential kernel."""
-    return torch.exp(-((root_clearance(env, asset_cfg).squeeze(-1) - target_height) / std).square())
+    """Reward a root height near ``target_height`` above the flat ground [m] using an exponential kernel."""
+    return torch.exp(-((base_pos_z(env, asset_cfg).squeeze(-1) - target_height) / std).square())
 
 
 def upright(env: ManagerBasedRLEnv, std: float, asset_cfg: SceneEntityCfg = ROBOT) -> torch.Tensor:
@@ -206,6 +205,7 @@ class GroundTwistTracking(SmoothedTwistTracking):
     def reset(self, env_ids=None) -> None:
         """Invalidate the previous pose to exclude displacement across an episode boundary."""
         super().reset(env_ids)
+        index_fill_(self.last, env_ids, 0.0)
         index_fill_(self.valid, env_ids, 0.0)
 
     def __call__(
@@ -249,6 +249,8 @@ class FingertipSteps(ManagerTermBase):
 
     def reset(self, env_ids=None) -> None:
         """Discard incomplete swings from the previous episode."""
+        for value in (self.previous, self.reference, self.peak):
+            index_fill_(value, env_ids, 0.0)
         index_fill_(self.air, env_ids, -1.0)
 
     def __call__(
@@ -302,7 +304,8 @@ class JointJerk(ManagerTermBase):
 
     def reset(self, env_ids=None) -> None:
         """Restart the joint history so a reset cannot introduce a jerk spike."""
-        index_fill_(self.samples, env_ids, 0.0)
+        for value in (self.position, self.delta, self.second, self.samples):
+            index_fill_(value, env_ids, 0.0)
 
     def __call__(self, env: ManagerBasedRLEnv, scale: float) -> torch.Tensor:
         """Compute the scaled third difference of the measured joint positions."""

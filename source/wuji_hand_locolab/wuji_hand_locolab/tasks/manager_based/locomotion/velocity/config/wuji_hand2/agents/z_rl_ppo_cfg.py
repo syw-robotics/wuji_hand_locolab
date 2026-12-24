@@ -69,7 +69,6 @@ class WujiHand2BipedPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
         self.algorithm.num_mini_batches = 4
         self.algorithm.learning_rate = 0.001
         self.algorithm.schedule = "adaptive"
-        self.algorithm.desired_kl = 0.01
         self.algorithm.entropy_coef = 0.006
 
 

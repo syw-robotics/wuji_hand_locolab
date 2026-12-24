@@ -9,10 +9,13 @@ from pathlib import Path
 import isaaclab.sim as sim_utils
 from isaaclab.assets import AssetBaseCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
+from isaaclab.managers import RewardTermCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.utils import configclass
 from isaaclab.utils.io import load_yaml
 from isaaclab.visualizers import VisualizerCfg
+
+from isaaclab_newton.envs.mdp import zero_reward_on_solver_fault
 
 from locolab.utils.scene import white_sky_light_cfg
 from wuji_hand_locolab.utils.physics import LocomotionPhysicsCfg
@@ -48,6 +51,8 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
     seed: int = 42
 
     def __post_init__(self) -> None:
+        # This term must run after the rewards added by each task, including derived gaits.
+        self.rewards.solver_fault = RewardTermCfg(func=zero_reward_on_solver_fault, weight=1.0)
         self.decimation = 4
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
@@ -56,11 +61,16 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
 
     def configure_play(self) -> None:
         """Run one environment with noise-free policy observations. Subclasses add their own play settings."""
+        self.play_mode()
         self.scene.num_envs = 1
-        self.observations.policy.enable_corruption = False
 
     def _playback_fields(self):
         """Yield the saved fields that affect the policy's inputs and actuator targets."""
+        # JointPositionAction uses the initial joint angles when use_default_offset is set.
+        yield "scene.robot.init_state", vars(self.scene.robot.init_state), ("joint_pos",)
+        velocity = self.observations.policy.joint_vel
+        yield "observations.policy.joint_vel", vars(velocity), ("scale",)
+        yield "observations.policy.joint_vel.params", velocity.params, ("lowpass_cutoff_hz",)
         yield (
             "actions.joint_pos",
             vars(self.actions.joint_pos),
@@ -84,24 +94,23 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
 
     def restore_checkpoint(
         self, checkpoint: str | Path | list[Path], hydra_args: list[str], *, for_play: bool = False
-    ) -> None:
-        """Restore policy settings for playback, keeping CLI overrides and the task's play events.
+    ) -> dict[str, bool] | None:
+        """Restore play settings and tell Z-RL to load just the actor and iteration.
 
-        Training may resume with a different control schedule. Standalone checkpoints without a Z-RL
-        configuration use the task defaults. A batch recorded in one simulation must share its settings.
+        CLI overrides and play events take precedence. Training keeps Z-RL's full resume behavior.
+        Standalone checkpoints without a Z-RL configuration use the task defaults. A batch recorded in
+        one simulation must share its settings.
         """
         if not for_play:
-            return
+            return None
         checkpoints = checkpoint if isinstance(checkpoint, list) else [checkpoint]
         paths = dict.fromkeys(Path(item).parent / "params" / "env.yaml" for item in checkpoints)
         configs = []
         for path in paths:
-            saved = load_yaml(str(path)) if path.is_file() else {}
-            if saved.get("pair") != getattr(self, "pair", None) and "pair" in saved:
+            saved = (load_yaml(str(path)) or {}) if path.is_file() else {}
+            if "pair" in saved and saved["pair"] != getattr(self, "pair", None):
                 raise ValueError(f"{path} uses a different walking pair. Select the matching task.")
             configs.append(saved)
-        if not any(configs):
-            return
         overrides = {arg.lstrip("+").partition("=")[0] for arg in hydra_args}
         changes = []
         for section, target, fields in self._playback_fields():
@@ -120,3 +129,4 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
                 changes.append((target, field, values[0]))
         for target, field, value in changes:
             target[field] = value
+        return {"actor": True, "iteration": True}
