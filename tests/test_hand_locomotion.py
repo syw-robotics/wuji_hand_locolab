@@ -14,15 +14,15 @@ from isaaclab_tasks.utils.hydra import resolve_task_config
 
 import locolab.tasks  # noqa: F401
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import (
-    HAND2_JOINT_SDK_NAMES as JOINT_NAMES,
-)
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import FREE_XML
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import FREE_HAND_ACTUATORS, STANCE_JOINT_POS
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_locomotion import (
     DIGITS,
     TIP_LINK_NAMES,
     fingertip_frames_cfg,
 )
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import (
+    HAND2_JOINT_SDK_NAMES as JOINT_NAMES,
+)
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import FREE_XML
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import FREE_HAND_ACTUATORS, STANCE_JOINT_POS
 from wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp.observations import phase_features
 from wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp.rewards import flip_gravity
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg.curriculums_cfg import (
@@ -38,11 +38,19 @@ def test_hand_order_and_limits():
     joints = xml.findall(".//worldbody//joint")
     assert [joint.get("name") for joint in joints if joint.get("type") != "free"] == JOINT_NAMES
     assert len(JOINT_NAMES) == len(STANCE_JOINT_POS) == 20
-    assert [drive.get("joint") for drive in xml.findall("actuator/general")] == JOINT_NAMES
+    # Preserve the position command limits on import. WH120 gains and torques come from Python.
+    controls = xml.findall("actuator/*")
+    assert [control.get("joint") for control in controls] == JOINT_NAMES
+    ranges = {joint.get("name"): joint.get("range") for joint in joints}
+    for control in controls:
+        assert control.tag == "position"
+        assert control.get("ctrlrange") == ranges[control.get("joint")]
+        assert set(control.attrib) == {"name", "joint", "ctrlrange"}
     drives = FREE_HAND_ACTUATORS["fingers"]
     for joint in joints:
         if joint.get("type") == "free":
             continue
+        assert "actuatorfrcrange" not in joint.attrib
         name = joint.attrib["name"]
         lo, hi = map(float, joint.attrib["range"].split())
         assert lo <= STANCE_JOINT_POS[name] <= hi
@@ -200,9 +208,8 @@ def test_twist_curriculum_uses_control_steps():
 @pytest.mark.parametrize("pair, feet", [("IM", (1, 2)), ("MR", (2, 3))])
 @pytest.mark.parametrize("play", [False, True])
 def test_biped_uses_native_hand(pair, feet, play):
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import WUJI_HAND2_RIGHT_CFG
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_POSITION_SCALE, WUJI_HAND2_RIGHT_CFG
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_actuators import HAND2_DRIVE
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_locomotion import HAND2_POSITION_SCALE
 
     task = f"Velocity-Biped-{pair}-WujiHand2" + ("-Play" if play else "")
     env, agent = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
@@ -260,126 +267,22 @@ def test_biped_ground_history_and_mount():
     assert nonfoot_ground(env, other, 1.0).tolist() == [False, True]
 
 
-def test_smooth_retains_velocity_policy_interface():
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.maneuver_env_cfg import (
-        ForwardEnvCfg,
-        SmoothEnvCfg,
-    )
-
-    before, after = ForwardEnvCfg(), SmoothEnvCfg()
-    assert before.actions.joint_pos.alpha > after.actions.joint_pos.alpha > 0
-    assert after.commands.twist.ranges.lin_vel_x == before.commands.twist.ranges.lin_vel_x
-    assert after.rewards.joint_acc.weight < 0 and after.rewards.smoothness.weight < 0
-    assert list(after.observations.policy.__dict__) == list(before.observations.policy.__dict__)
-
-
 def test_viewer_uses_separate_fixed_and_floating_native_bundles():
     from locolab.utils.viewer.assets import robot_mjcf_path
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import WUJI_HAND2_RIGHT_CFG
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_locomotion import WUJI_HAND2_RIGHT_FLOATING_CFG
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_floating import WUJI_HAND2_RIGHT_FLOATING_CFG
 
     fixed = ElementTree.parse(robot_mjcf_path(WUJI_HAND2_RIGHT_CFG))
     floating = ElementTree.parse(robot_mjcf_path(WUJI_HAND2_RIGHT_FLOATING_CFG))
     assert not fixed.findall(".//joint[@type='free']")
     assert len(floating.findall(".//worldbody/body[@name='r_mount']/joint[@type='free']")) == 1
-    for tag in ("body", "inertial", "geom", "mesh", "site"):
-        assert [node.attrib for node in fixed.iter(tag)] == [node.attrib for node in floating.iter(tag)]
-
-
-@pytest.mark.parametrize("variant,alpha", [("Smooth", 0.25), ("OmniSmooth", 0.32)])
-@pytest.mark.parametrize("play", [False, True])
-def test_smooth_command_profiles(variant, alpha, play):
-    task = f"Velocity-{variant}-WujiHand2" + ("-Play" if play else "")
-    env, _ = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
-    env.validate()
-    assert env.actions.joint_pos.alpha == alpha
-    assert env.actions.joint_pos.joint_names == JOINT_NAMES
-    assert env.rewards.smoothness.weight < 0 and env.rewards.joint_acc.weight < 0
-    assert env.commands.twist.ranges.lin_vel_x == ((0.12, 0.12) if variant == "Smooth" else (-0.18, 0.24))
-
-
-@pytest.mark.parametrize(
-    "task",
-    [
-        "Velocity-Flat",
-        "Velocity-Forward",
-        "Velocity-Backward",
-        "Velocity-Strafe",
-        "Velocity-Arc",
-        "Velocity-Pivot",
-        "Velocity-Omni",
-        "Velocity-Smooth",
-        "Velocity-OmniSmooth",
-        "Velocity-Biped-IM",
-        "Velocity-Biped-MR",
-        "Velocity-Biped-IM-High",
-        "Velocity-Biped-MR-High",
-        "Flip-Side",
-        "Flip-Forward",
-        "Recovery-Side",
-    ],
-)
-@pytest.mark.parametrize("suffix", ["", "-Play"])
-def test_native_zrl_registration(task, suffix):
-    import gymnasium as gym
-    from z_rl.adaptor.isaaclab import ZRlOnPolicyRunnerCfg
-
-    name = f"{task}-WujiHand2{suffix}"
-    spec = gym.spec(name)
-    assert spec.kwargs["env_cfg_entry_point"].startswith("wuji_hand_locolab.")
-    assert spec.kwargs["z_rl_cfg_entry_point"].startswith("wuji_hand_locolab.")
-    env, runner = resolve_task_config(name, "z_rl_cfg_entry_point", overrides=[])
-    env.validate()
-    runner.validate()
-    assert isinstance(runner, ZRlOnPolicyRunnerCfg)
-    assert not runner.resume
-    assert runner.algorithm.optimizer == "adam"
-    assert not runner.algorithm.symmetry_augmentation
-    assert runner.num_steps_per_env % runner.algorithm.num_mini_batches == 0
-    if task.endswith("-High"):
-        assert env.pair == task.split("-")[2]
-        assert env.rewards.clearance.weight == -95.0
-        assert env.rewards.smooth_twist.params["planar_std"] == 0.04
-
-
-def test_play_resolves_only_its_own_experiment():
-    import gymnasium as gym
-
-    from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
-
-    ids = [
-        name
-        for name in gym.registry
-        if name.endswith("-WujiHand2") and name.startswith(("Velocity-", "Flip-", "Recovery-"))
-    ]
-    assert len(ids) == 21
-    key = "z_rl_cfg_entry_point"
-    dirs = {load_cfg_from_registry(task, key).experiment_name for task in ids}
-    assert len(dirs) == len(ids)
-    for task in ids:
-        assert gym.spec(task).kwargs[key] == gym.spec(task + "-Play").kwargs[key]
-        for task_id in (task, task + "-Play"):
-            entries = gym.spec(task_id).kwargs
-            assert entries["env_cfg_entry_point"].startswith("wuji_hand_locolab.tasks.manager_based.locomotion.")
-            assert entries[key].startswith("wuji_hand_locolab.tasks.manager_based.locomotion.")
-    assert "wuji_hand2_cube_reorient" not in dirs
-
-
-@pytest.mark.parametrize("play", [False, True])
-def test_cube_still_resolves_with_a_fixed_hand_after_locomotion(play):
-    """A locomotion configuration must never change the existing manipulation task."""
-    from locolab.utils.viewer.assets import robot_mjcf_path
-
-    suffix = "-Play" if play else ""
-    entry = "z_rl_cfg_entry_point"
-    resolve_task_config(f"Velocity-OmniSmooth-WujiHand2{suffix}", entry, overrides=[])
-    cube, runner = resolve_task_config(f"Reorient-Cube-WujiHand2{suffix}", entry, overrides=[])
-    cube.validate()
-    assert runner.experiment_name == "wuji_hand2_cube_reorient"
-    assert cube.scene.num_envs == (10 if play else 8192)
-    xml = ElementTree.parse(robot_mjcf_path(cube.scene.robot))
-    assert not xml.findall(".//joint[@type='free']")
-    assert not xml.findall(".//freejoint")
+    # A model name and a single free joint are the only intended differences.
+    floating.getroot().set("model", fixed.getroot().attrib["model"])
+    mount = floating.find(".//worldbody/body[@name='r_mount']")
+    mount.remove(mount.find("joint[@type='free']"))
+    assert ElementTree.canonicalize(ElementTree.tostring(fixed.getroot()), strip_text=True) == ElementTree.canonicalize(
+        ElementTree.tostring(floating.getroot()), strip_text=True
+    )
 
 
 def test_landing_support_requires_late_upright_ground_contacts():
@@ -535,7 +438,7 @@ def test_biped_clearance_tracks_loaded_marker_and_smooth_swing():
 @pytest.mark.parametrize("variant", ["IM", "MR", "IM-High", "MR-High"])
 @pytest.mark.parametrize("suffix", ["", "-Play"])
 def test_curl_only_limits_the_three_free_digits(variant, suffix):
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg.biped import (
+    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import (
         pair_selectors,
     )
 
@@ -587,7 +490,7 @@ def test_five_finger_task_and_participation():
 
 
 def test_curl_curriculum_keeps_support_drives_and_deploys_final_scale():
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_locomotion import HAND2_POSITION_SCALE
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_POSITION_SCALE
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.curriculums import reduce_free_motion
 
     task = "Velocity-Biped-IM-Curl-WujiHand2"

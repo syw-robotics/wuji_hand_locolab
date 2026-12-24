@@ -1,32 +1,36 @@
 # Copyright (c) 2026, The Loco Lab Project Developers.
 # SPDX-License-Identifier: BSD-3-Clause
+
 """Two-finger walking with the native right hand on a dynamic mount."""
 
 from isaaclab.assets import ArticulationCfg
 from isaaclab.sensors import ContactSensorCfg, FrameTransformerCfg
 from isaaclab.utils import configclass
 
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_JOINT_SDK_NAMES
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_locomotion import (
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import (
+    HAND2_JOINT_SDK_NAMES,
     HAND2_POSITION_SCALE,
-    WUJI_HAND2_RIGHT_FLOATING_CFG,
     fingertip_frames_cfg,
 )
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_floating import FLOATING_XML, WUJI_HAND2_RIGHT_FLOATING_CFG
+from wuji_hand_locolab.utils.locomotion import FINGER_PAIRS
 
 from .base_env_cfg import GROUND, HandBaseEnvCfg, HandPlayMixin, HandSceneCfg
-from .mdp_cfg.biped import PAIRS, pair_selectors
-from .mdp_cfg.biped.actions_cfg import BipedActionsCfg
-from .mdp_cfg.biped.commands_cfg import BipedCommandsCfg
-from .mdp_cfg.biped.curriculums_cfg import CurlCurriculumCfg
-from .mdp_cfg.biped.events_cfg import BipedEventsCfg
-from .mdp_cfg.biped.observations_cfg import BipedObservationsCfg
-from .mdp_cfg.biped.rewards_cfg import BipedRewardsCfg
-from .mdp_cfg.biped.terminations_cfg import BipedTerminationsCfg
+from .mdp_cfg import (
+    BipedActionsCfg,
+    BipedCommandsCfg,
+    BipedEventsCfg,
+    BipedObservationsCfg,
+    BipedRewardsCfg,
+    BipedTerminationsCfg,
+    CurlCurriculumCfg,
+    pair_selectors,
+)
 
 
 # Initial poses adapted from Project SuperDex assets/tasks/wuji_walk/generate.py
 # (Apache-2.0). The longest finger bends to level its pad with the shorter one.
-def biped_pose(pair: str):
+def biped_pose(pair: str) -> ArticulationCfg.InitialStateCfg:
     """Set the joint angles and mount height for the index–middle (IM) or middle–ring (MR) stance."""
     thumb = (0.6, 0.0, 0.6, 0.6)
     tucked = (1.2, 0.3, 1.2, 0.8)
@@ -49,7 +53,7 @@ class BipedSceneCfg(HandSceneCfg):
     """Measure fingertip poses and ground contacts on all hand links."""
 
     robot: ArticulationCfg = WUJI_HAND2_RIGHT_FLOATING_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
-    sites: FrameTransformerCfg = fingertip_frames_cfg()
+    sites: FrameTransformerCfg = fingertip_frames_cfg(FLOATING_XML)
 
     ground_contact: ContactSensorCfg = ContactSensorCfg(
         prim_path="{ENV_REGEX_NS}/Robot/r_.*",
@@ -60,7 +64,7 @@ class BipedSceneCfg(HandSceneCfg):
 
 
 @configclass
-class BipedEnvCfg(HandBaseEnvCfg):
+class WujiHand2BipedEnvCfg(HandBaseEnvCfg):
     """Walk along local +Y on two alternating fingers.
 
     Set the finger pair and curl mode at construction. They determine the reset pose, contact selectors and action
@@ -79,7 +83,7 @@ class BipedEnvCfg(HandBaseEnvCfg):
     terminations: BipedTerminationsCfg = BipedTerminationsCfg()
     events: BipedEventsCfg = BipedEventsCfg()
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         super().__post_init__()
         self.episode_length_s = 20.0
         self.scene.robot.init_state = biped_pose(self.pair)
@@ -96,8 +100,12 @@ class BipedEnvCfg(HandBaseEnvCfg):
             self.rewards.arms.weight = -3.0
         self.observations.critic.load.params["sensor_cfg"] = feet
         self.rewards.gait.params["sensor_cfg"] = feet.copy()
-        self.rewards.clearance.params["tip_indices"] = PAIRS[self.pair]
-        self.rewards.slip.params = {"sensor_cfg": feet.copy(), "asset_cfg": distal, "tip_indices": PAIRS[self.pair]}
+        self.rewards.clearance.params["tip_indices"] = FINGER_PAIRS[self.pair]
+        self.rewards.slip.params = {
+            "sensor_cfg": feet.copy(),
+            "asset_cfg": distal,
+            "tip_indices": FINGER_PAIRS[self.pair],
+        }
         self.rewards.arms.params = {"asset_cfg": arms}
         self.rewards.arm_speed.params = {"asset_cfg": arms.copy()}
         self.rewards.landing.params = {"sensor_cfg": feet.copy()}
@@ -110,30 +118,30 @@ class BipedEnvCfg(HandBaseEnvCfg):
 
 
 @configclass
-class IndexMiddleEnvCfg(BipedEnvCfg):
+class WujiHand2IndexMiddleEnvCfg(WujiHand2BipedEnvCfg):
     pair: str = "IM"
 
 
 @configclass
-class IndexMiddleEnvCfg_PLAY(HandPlayMixin, IndexMiddleEnvCfg):
+class WujiHand2IndexMiddleEnvCfg_PLAY(HandPlayMixin, WujiHand2IndexMiddleEnvCfg):
     pass
 
 
 @configclass
-class MiddleRingEnvCfg(BipedEnvCfg):
+class WujiHand2MiddleRingEnvCfg(WujiHand2BipedEnvCfg):
     pair: str = "MR"
 
 
 @configclass
-class MiddleRingEnvCfg_PLAY(HandPlayMixin, MiddleRingEnvCfg):
+class WujiHand2MiddleRingEnvCfg_PLAY(HandPlayMixin, WujiHand2MiddleRingEnvCfg):
     pass
 
 
 @configclass
-class HighStepEnvCfg(BipedEnvCfg):
+class WujiHand2HighStepEnvCfg(WujiHand2BipedEnvCfg):
     """Increase swing clearance while limiting wrist motion and motion of the three unused fingers."""
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         super().__post_init__()
         self.rewards.smooth_twist.weight = 1.3
         self.rewards.smooth_twist.params.update(planar_std=0.04, yaw_std=0.12)
@@ -150,60 +158,60 @@ class HighStepEnvCfg(BipedEnvCfg):
 
 
 @configclass
-class IndexMiddleHighEnvCfg(HighStepEnvCfg):
+class WujiHand2IndexMiddleHighEnvCfg(WujiHand2HighStepEnvCfg):
     pair: str = "IM"
 
 
 @configclass
-class IndexMiddleHighEnvCfg_PLAY(HandPlayMixin, IndexMiddleHighEnvCfg):
+class WujiHand2IndexMiddleHighEnvCfg_PLAY(HandPlayMixin, WujiHand2IndexMiddleHighEnvCfg):
     pass
 
 
 @configclass
-class MiddleRingHighEnvCfg(HighStepEnvCfg):
+class WujiHand2MiddleRingHighEnvCfg(WujiHand2HighStepEnvCfg):
     pair: str = "MR"
 
 
 @configclass
-class MiddleRingHighEnvCfg_PLAY(HandPlayMixin, MiddleRingHighEnvCfg):
+class WujiHand2MiddleRingHighEnvCfg_PLAY(HandPlayMixin, WujiHand2MiddleRingHighEnvCfg):
     pass
 
 
 @configclass
-class IndexMiddleCurlEnvCfg(IndexMiddleEnvCfg):
+class WujiHand2IndexMiddleCurlEnvCfg(WujiHand2IndexMiddleEnvCfg):
     curled: bool = True
 
 
 @configclass
-class IndexMiddleCurlEnvCfg_PLAY(HandPlayMixin, IndexMiddleCurlEnvCfg):
+class WujiHand2IndexMiddleCurlEnvCfg_PLAY(HandPlayMixin, WujiHand2IndexMiddleCurlEnvCfg):
     pass
 
 
 @configclass
-class MiddleRingCurlEnvCfg(MiddleRingEnvCfg):
+class WujiHand2MiddleRingCurlEnvCfg(WujiHand2MiddleRingEnvCfg):
     curled: bool = True
 
 
 @configclass
-class MiddleRingCurlEnvCfg_PLAY(HandPlayMixin, MiddleRingCurlEnvCfg):
+class WujiHand2MiddleRingCurlEnvCfg_PLAY(HandPlayMixin, WujiHand2MiddleRingCurlEnvCfg):
     pass
 
 
 @configclass
-class IndexMiddleHighCurlEnvCfg(IndexMiddleHighEnvCfg):
+class WujiHand2IndexMiddleHighCurlEnvCfg(WujiHand2IndexMiddleHighEnvCfg):
     curled: bool = True
 
 
 @configclass
-class IndexMiddleHighCurlEnvCfg_PLAY(HandPlayMixin, IndexMiddleHighCurlEnvCfg):
+class WujiHand2IndexMiddleHighCurlEnvCfg_PLAY(HandPlayMixin, WujiHand2IndexMiddleHighCurlEnvCfg):
     pass
 
 
 @configclass
-class MiddleRingHighCurlEnvCfg(MiddleRingHighEnvCfg):
+class WujiHand2MiddleRingHighCurlEnvCfg(WujiHand2MiddleRingHighEnvCfg):
     curled: bool = True
 
 
 @configclass
-class MiddleRingHighCurlEnvCfg_PLAY(HandPlayMixin, MiddleRingHighCurlEnvCfg):
+class WujiHand2MiddleRingHighCurlEnvCfg_PLAY(HandPlayMixin, WujiHand2MiddleRingHighCurlEnvCfg):
     pass

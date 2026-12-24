@@ -1,8 +1,6 @@
 <mujoco model="wh120_right_free">
   <compiler angle="radian" meshdir="../meshes/right/"/>
 
-  <option tolerance="1e-10" integrator="RK4" jacobian="sparse" iterations="50"/>
-
   <default>
     <joint armature="0.0002"/>
   </default>
@@ -50,22 +48,22 @@
         <site name="r_palm" size="0.004" pos="-0.00497697 -0.00335088 -0.0531077" group="4"/>
         <body name="r_thumb_proximal" pos="0.0177344 0.00843768 -0.0158922" quat="0.617674 -0.0652634 -0.73022 0.2846">
           <inertial pos="-0.000478066 -0.000999253 -0.00724417" quat="0.963902 0.0811411 -0.213839 0.136316" mass="0.011" diaginertia="8.28158e-07 7.73456e-07 6.26375e-07"/>
-          <joint name="r_thumb_cmc_flex" range="-1.187 1.291" actuatorfrcrange="-0.6 0.6" armature="0.0005" axis="1 0 0"/>
+          <joint name="r_thumb_cmc_flex" range="-1.187 1.291" armature="0.0005" axis="1 0 0"/>
           <geom name="r_thumb_proximal_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0" mesh="r_thumb_proximal"/>
           <geom name="r_thumb_proximal_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.7 0.7 0.7 1" mesh="r_thumb_proximal"/>
           <body name="r_thumb_proximal_abd" pos="0.000247878 -0.000536583 -0.0147535" quat="0.934711 0.0919298 0.342518 -0.023367">
             <inertial pos="-0.000160556 -0.000312098 -0.0130905" quat="0.502713 0.017703 0.00532854 0.864256" mass="0.0336" diaginertia="4.15346e-06 4.02386e-06 1.27783e-06"/>
-            <joint name="r_thumb_cmc_abd" range="-1.484 0.698" actuatorfrcrange="-0.6 0.6" armature="0.0005" axis="0 1 0"/>
+            <joint name="r_thumb_cmc_abd" range="-1.484 0.698" armature="0.0005" axis="0 1 0"/>
             <geom name="r_thumb_proximal_abd_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0" mesh="r_thumb_proximal_abd"/>
             <geom name="r_thumb_proximal_abd_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.9 0.8 0.6 1" mesh="r_thumb_proximal_abd"/>
             <body name="r_thumb_middle" pos="-4.20091e-05 -2.67627e-05 -0.0324956" quat="0.959136 -0.012206 0.0418768 0.279563">
               <inertial pos="3.99291e-05 8.73848e-09 -0.0174991" quat="0.999796 -1.35671e-06 0.0201841 2.73896e-08" mass="0.0381" diaginertia="6.39541e-06 6.36e-06 1.2815e-06"/>
-              <joint name="r_thumb_mcp" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+              <joint name="r_thumb_mcp" range="-1.047 1.57" axis="1 0 0"/>
               <geom name="r_thumb_middle_visual_0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_thumb_middle"/>
               <geom name="r_thumb_middle_collision_1" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_thumb_middle"/>
               <body name="r_thumb_distal" pos="5e-05 0 -0.035">
                 <inertial pos="0.000452747 -0.00091118 -0.0129879" quat="-0.485399 -0.451834 -0.500983 0.556103" mass="0.0117" diaginertia="5.2388e-07 1.10094e-06 1.16244e-06"/>
-                <joint name="r_thumb_ip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+                <joint name="r_thumb_ip" range="-1.047 1.57" axis="1 0 0"/>
                 <geom name="r_thumb_distal_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_thumb_distal"/>
                 <geom name="r_thumb_distal_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_thumb_distal"/>
                 <geom name="r_thumb_distal_visual_2" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" mass="0" mesh="r_thumb_tip_sensor_frame"/>
@@ -77,22 +75,22 @@
         </body>
         <body name="r_index_finger_proximal" pos="0.0249179 -0.00302555 -0.069205" quat="0.995012 -0.0171758 -0.0855119 0.0484133">
           <inertial pos="0.000867834 -0.00162683 -0.00715627" quat="0.977731 -0.0861288 0.159189 -0.106221" mass="0.0116" diaginertia="9.41143e-07 8.91028e-07 7.28081e-07"/>
-          <joint name="r_index_finger_mcp_flex" range="-1.047 1.57" actuatorfrcrange="-2 2" armature="0.0005" axis="1 0 0"/>
+          <joint name="r_index_finger_mcp_flex" range="-1.047 1.57" armature="0.0005" axis="1 0 0"/>
           <geom name="r_index_finger_proximal_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0" mesh="r_index_finger_proximal"/>
           <geom name="r_index_finger_proximal_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.7 0.7 0.7 1" mesh="r_index_finger_proximal"/>
           <body name="r_index_finger_proximal_abd" pos="0 -0.0012 -0.0145">
             <inertial pos="-1.50525e-07 5.67231e-08 -0.0187995" quat="0.951402 -1.76711e-05 4.20846e-06 0.307951" mass="0.0339" diaginertia="7.0143e-06 7.01376e-06 9.14678e-07"/>
-            <joint name="r_index_finger_mcp_abd" range="-0.698 0.698" actuatorfrcrange="-0.2 0.2" axis="0 1 0"/>
+            <joint name="r_index_finger_mcp_abd" range="-0.698 0.698" axis="0 1 0"/>
             <geom name="r_index_finger_proximal_abd_visual_0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0" mesh="r_index_finger_proximal_abd"/>
             <geom name="r_index_finger_proximal_abd_collision_1" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.9 0.8 0.6 1" mesh="r_index_finger_proximal_abd"/>
             <body name="r_index_finger_middle" pos="0 0 -0.0376">
               <inertial pos="4.21336e-08 -0.000247739 -0.0190362" quat="0.707301 0.0108036 -0.0107874 0.706748" mass="0.0212" diaginertia="2.47796e-06 2.40526e-06 6.52508e-07"/>
-              <joint name="r_index_finger_pip" range="-1.047 2.094" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+              <joint name="r_index_finger_pip" range="-1.047 2.094" axis="1 0 0"/>
               <geom name="r_index_finger_middle_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_index_finger_middle"/>
               <geom name="r_index_finger_middle_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_index_finger_middle"/>
               <body name="r_index_finger_distal" pos="0 0 -0.0295">
                 <inertial pos="2.76435e-05 -0.00129238 -0.0100815" quat="0.530923 0.46501 -0.472594 0.52777" mass="0.0078" diaginertia="2.94501e-07 5.99028e-07 6.62685e-07"/>
-                <joint name="r_index_finger_dip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+                <joint name="r_index_finger_dip" range="-1.047 1.57" axis="1 0 0"/>
                 <geom name="r_index_finger_distal_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_index_finger_distal"/>
                 <geom name="r_index_finger_distal_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_index_finger_distal"/>
                 <geom name="r_index_finger_distal_visual_2" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" mass="0" mesh="r_index_finger_tip_sensor_frame"/>
@@ -104,22 +102,22 @@
         </body>
         <body name="r_middle_finger_proximal" pos="0.00334816 -0.00800304 -0.0738467" quat="0.999799 -0.0169472 -0.0106886 -0.000547002">
           <inertial pos="0.000867834 -0.00162683 -0.00715627" quat="0.977731 -0.0861288 0.159189 -0.106221" mass="0.0116" diaginertia="9.41143e-07 8.91028e-07 7.28081e-07"/>
-          <joint name="r_middle_finger_mcp_flex" range="-1.047 1.57" actuatorfrcrange="-2 2" armature="0.0005" axis="1 0 0"/>
+          <joint name="r_middle_finger_mcp_flex" range="-1.047 1.57" armature="0.0005" axis="1 0 0"/>
           <geom name="r_middle_finger_proximal_visual_0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0" mesh="r_middle_finger_proximal"/>
           <geom name="r_middle_finger_proximal_collision_1" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.7 0.7 0.7 1" mesh="r_middle_finger_proximal"/>
           <body name="r_middle_finger_proximal_abd" pos="0 -0.0012 -0.0145">
             <inertial pos="-1.50525e-07 5.67231e-08 -0.0187995" quat="0.951402 -1.76711e-05 4.20846e-06 0.307951" mass="0.0339" diaginertia="7.0143e-06 7.01376e-06 9.14678e-07"/>
-            <joint name="r_middle_finger_mcp_abd" range="-0.698 0.698" actuatorfrcrange="-0.2 0.2" axis="0 1 0"/>
+            <joint name="r_middle_finger_mcp_abd" range="-0.698 0.698" axis="0 1 0"/>
             <geom name="r_middle_finger_proximal_abd_visual_0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0" mesh="r_middle_finger_proximal_abd"/>
             <geom name="r_middle_finger_proximal_abd_collision_1" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.9 0.8 0.6 1" mesh="r_middle_finger_proximal_abd"/>
             <body name="r_middle_finger_middle" pos="0 0 -0.0376">
               <inertial pos="4.21336e-08 -0.000247739 -0.0190362" quat="0.707301 0.0108036 -0.0107874 0.706748" mass="0.0212" diaginertia="2.47796e-06 2.40526e-06 6.52508e-07"/>
-              <joint name="r_middle_finger_pip" range="-1.047 2.094" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+              <joint name="r_middle_finger_pip" range="-1.047 2.094" axis="1 0 0"/>
               <geom name="r_middle_finger_middle_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_middle_finger_middle"/>
               <geom name="r_middle_finger_middle_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_middle_finger_middle"/>
               <body name="r_middle_finger_distal" pos="0 0 -0.0295">
                 <inertial pos="2.76435e-05 -0.00129238 -0.0100815" quat="0.530923 0.46501 -0.472594 0.52777" mass="0.0078" diaginertia="2.94501e-07 5.99028e-07 6.62685e-07"/>
-                <joint name="r_middle_finger_dip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+                <joint name="r_middle_finger_dip" range="-1.047 1.57" axis="1 0 0"/>
                 <geom name="r_middle_finger_distal_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_middle_finger_distal"/>
                 <geom name="r_middle_finger_distal_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_middle_finger_distal"/>
                 <geom name="r_middle_finger_distal_visual_2" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" mass="0" mesh="r_middle_finger_tip_sensor_frame"/>
@@ -131,22 +129,22 @@
         </body>
         <body name="r_ring_finger_proximal" pos="-0.0176129 -0.00529262 -0.066007" quat="0.997917 -0.00534081 0.0548242 -0.0335767">
           <inertial pos="0.000867834 -0.00162683 -0.00715627" quat="0.977731 -0.0861288 0.159189 -0.106221" mass="0.0116" diaginertia="9.41143e-07 8.91028e-07 7.28081e-07"/>
-          <joint name="r_ring_finger_mcp_flex" range="-1.047 1.57" actuatorfrcrange="-2 2" armature="0.0005" axis="1 0 0"/>
+          <joint name="r_ring_finger_mcp_flex" range="-1.047 1.57" armature="0.0005" axis="1 0 0"/>
           <geom name="r_ring_finger_proximal_visual_0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0" mesh="r_ring_finger_proximal"/>
           <geom name="r_ring_finger_proximal_collision_1" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.7 0.7 0.7 1" mesh="r_ring_finger_proximal"/>
           <body name="r_ring_finger_proximal_abd" pos="0 -0.0012 -0.0145">
             <inertial pos="-1.50525e-07 5.67231e-08 -0.0187995" quat="0.951402 -1.76711e-05 4.20846e-06 0.307951" mass="0.0339" diaginertia="7.0143e-06 7.01376e-06 9.14678e-07"/>
-            <joint name="r_ring_finger_mcp_abd" range="-0.698 0.698" actuatorfrcrange="-0.2 0.2" axis="0 1 0"/>
+            <joint name="r_ring_finger_mcp_abd" range="-0.698 0.698" axis="0 1 0"/>
             <geom name="r_ring_finger_proximal_abd_visual_0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0" mesh="r_ring_finger_proximal_abd"/>
             <geom name="r_ring_finger_proximal_abd_collision_1" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.9 0.8 0.6 1" mesh="r_ring_finger_proximal_abd"/>
             <body name="r_ring_finger_middle" pos="0 0 -0.0376">
               <inertial pos="4.21336e-08 -0.000247739 -0.0190362" quat="0.707301 0.0108036 -0.0107874 0.706748" mass="0.0212" diaginertia="2.47796e-06 2.40526e-06 6.52508e-07"/>
-              <joint name="r_ring_finger_pip" range="-1.047 2.094" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+              <joint name="r_ring_finger_pip" range="-1.047 2.094" axis="1 0 0"/>
               <geom name="r_ring_finger_middle_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_ring_finger_middle"/>
               <geom name="r_ring_finger_middle_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_ring_finger_middle"/>
               <body name="r_ring_finger_distal" pos="0 0 -0.0295">
                 <inertial pos="2.76435e-05 -0.00129238 -0.0100815" quat="0.530923 0.46501 -0.472594 0.52777" mass="0.0078" diaginertia="2.94501e-07 5.99028e-07 6.62685e-07"/>
-                <joint name="r_ring_finger_dip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+                <joint name="r_ring_finger_dip" range="-1.047 1.57" axis="1 0 0"/>
                 <geom name="r_ring_finger_distal_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_ring_finger_distal"/>
                 <geom name="r_ring_finger_distal_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_ring_finger_distal"/>
                 <geom name="r_ring_finger_distal_visual_2" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" mass="0" mesh="r_ring_finger_tip_sensor_frame"/>
@@ -158,22 +156,22 @@
         </body>
         <body name="r_pinky_proximal" pos="-0.035538 -0.000433166 -0.0564795" quat="0.991884 -0.00528714 0.108745 -0.0656783">
           <inertial pos="0.00088231 -0.00163613 -0.0071537" quat="0.9774 -0.0868828 0.158136 -0.110156" mass="0.0116" diaginertia="9.42422e-07 8.91212e-07 7.27831e-07"/>
-          <joint name="r_pinky_mcp_flex" range="-1.047 1.57" actuatorfrcrange="-2 2" armature="0.0005" axis="1 0 0"/>
+          <joint name="r_pinky_mcp_flex" range="-1.047 1.57" armature="0.0005" axis="1 0 0"/>
           <geom name="r_pinky_proximal_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.7 0.7 0.7 1" density="0" mesh="r_pinky_proximal"/>
           <geom name="r_pinky_proximal_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.7 0.7 0.7 1" mesh="r_pinky_proximal"/>
           <body name="r_pinky_proximal_abd" pos="0 -0.0012 -0.0145">
             <inertial pos="1.16014e-06 -4.0742e-07 -0.0167849" quat="0.751538 -1.29767e-05 2.7234e-05 0.65969" mass="0.0304" diaginertia="5.3796e-06 5.37871e-06 8.17801e-07"/>
-            <joint name="r_pinky_mcp_abd" range="-0.698 0.698" actuatorfrcrange="-0.2 0.2" axis="0 1 0"/>
+            <joint name="r_pinky_mcp_abd" range="-0.698 0.698" axis="0 1 0"/>
             <geom name="r_pinky_proximal_abd_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.9 0.8 0.6 1" density="0" mesh="r_pinky_proximal_abd"/>
             <geom name="r_pinky_proximal_abd_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.9 0.8 0.6 1" mesh="r_pinky_proximal_abd"/>
             <body name="r_pinky_middle" pos="0 0 -0.0336">
               <inertial pos="-1.2755e-07 -0.000264377 -0.0178858" quat="0.707091 0.0112786 -0.0112871 0.706942" mass="0.0188" diaginertia="2.05984e-06 1.98686e-06 5.84993e-07"/>
-              <joint name="r_pinky_pip" range="-1.047 2.094" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+              <joint name="r_pinky_pip" range="-1.047 2.094" axis="1 0 0"/>
               <geom name="r_pinky_middle_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_pinky_middle"/>
               <geom name="r_pinky_middle_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_pinky_middle"/>
               <body name="r_pinky_distal" pos="0 0 -0.0275">
                 <inertial pos="2.76435e-05 -0.00155126 -0.0100449" quat="0.53686 0.458142 -0.465767 0.533805" mass="0.0078" diaginertia="2.94501e-07 5.99028e-07 6.62685e-07"/>
-                <joint name="r_pinky_dip" range="-1.047 1.57" actuatorfrcrange="-0.3 0.3" axis="1 0 0"/>
+                <joint name="r_pinky_dip" range="-1.047 1.57" axis="1 0 0"/>
                 <geom name="r_pinky_distal_visual_0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" density="0" mesh="r_pinky_distal"/>
                 <geom name="r_pinky_distal_collision_1" quat="1 0 0 0" type="mesh" contype="2" conaffinity="3" condim="4" group="3" priority="1" friction="0.7 0.0075" solref="-1000 -100" solimp="0.95 0.995" rgba="0.6 0.8 0.9 1" mesh="r_pinky_distal"/>
                 <geom name="r_pinky_distal_visual_2" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" rgba="0.6 0.8 0.9 1" mass="0" mesh="r_pinky_tip_sensor_frame"/>
@@ -200,26 +198,27 @@
     <exclude body1="r_wrist" body2="r_pinky_proximal_abd"/>
   </contact>
 
+  <!-- Newton takes target limits from MJCF. hand2_free_actuators.py defines the PD gains and joint torque limits. -->
   <actuator>
-    <general name="r_thumb_cmc_flex" joint="r_thumb_cmc_flex" ctrlrange="-1.187 1.291" forcerange="-0.6 0.6" biastype="affine" gainprm="0.408447" biasprm="0 -0.408447 -0.020882"/>
-    <general name="r_thumb_cmc_abd" joint="r_thumb_cmc_abd" ctrlrange="-1.484 0.698" forcerange="-0.6 0.6" biastype="affine" gainprm="0.68586" biasprm="0 -0.68586 -0.0306109"/>
-    <general name="r_thumb_mcp" joint="r_thumb_mcp" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" biastype="affine" gainprm="0.239111" biasprm="0 -0.239111 -0.0101815"/>
-    <general name="r_thumb_ip" joint="r_thumb_ip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" biastype="affine" gainprm="0.207361" biasprm="0 -0.207361 -0.00909699"/>
-    <general name="r_index_finger_mcp_flex" joint="r_index_finger_mcp_flex" ctrlrange="-1.047 1.57" forcerange="-2 2" biastype="affine" gainprm="0.373522" biasprm="0 -0.373522 -0.0188227"/>
-    <general name="r_index_finger_mcp_abd" joint="r_index_finger_mcp_abd" ctrlrange="-0.698 0.698" forcerange="-0.2 0.2" biastype="affine" gainprm="0.455924" biasprm="0 -0.455924 -0.0197982"/>
-    <general name="r_index_finger_pip" joint="r_index_finger_pip" ctrlrange="-1.047 2.094" forcerange="-0.3 0.3" biastype="affine" gainprm="0.243684" biasprm="0 -0.243684 -0.010477"/>
-    <general name="r_index_finger_dip" joint="r_index_finger_dip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" biastype="affine" gainprm="0.18027" biasprm="0 -0.18027 -0.00824021"/>
-    <general name="r_middle_finger_mcp_flex" joint="r_middle_finger_mcp_flex" ctrlrange="-1.047 1.57" forcerange="-2 2" biastype="affine" gainprm="0.368709" biasprm="0 -0.368709 -0.0184862"/>
-    <general name="r_middle_finger_mcp_abd" joint="r_middle_finger_mcp_abd" ctrlrange="-0.698 0.698" forcerange="-0.2 0.2" biastype="affine" gainprm="0.416425" biasprm="0 -0.416425 -0.0180329"/>
-    <general name="r_middle_finger_pip" joint="r_middle_finger_pip" ctrlrange="-1.047 2.094" forcerange="-0.3 0.3" biastype="affine" gainprm="0.222186" biasprm="0 -0.222186 -0.0095922"/>
-    <general name="r_middle_finger_dip" joint="r_middle_finger_dip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" biastype="affine" gainprm="0.194276" biasprm="0 -0.194276 -0.00915299"/>
-    <general name="r_ring_finger_mcp_flex" joint="r_ring_finger_mcp_flex" ctrlrange="-1.047 1.57" forcerange="-2 2" biastype="affine" gainprm="0.357182" biasprm="0 -0.357182 -0.0183766"/>
-    <general name="r_ring_finger_mcp_abd" joint="r_ring_finger_mcp_abd" ctrlrange="-0.698 0.698" forcerange="-0.2 0.2" biastype="affine" gainprm="0.429773" biasprm="0 -0.429773 -0.018677"/>
-    <general name="r_ring_finger_pip" joint="r_ring_finger_pip" ctrlrange="-1.047 2.094" forcerange="-0.3 0.3" biastype="affine" gainprm="0.249302" biasprm="0 -0.249302 -0.0105951"/>
-    <general name="r_ring_finger_dip" joint="r_ring_finger_dip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" biastype="affine" gainprm="0.228503" biasprm="0 -0.228503 -0.0099176"/>
-    <general name="r_pinky_mcp_flex" joint="r_pinky_mcp_flex" ctrlrange="-1.047 1.57" forcerange="-2 2" biastype="affine" gainprm="0.365533" biasprm="0 -0.365533 -0.018617"/>
-    <general name="r_pinky_mcp_abd" joint="r_pinky_mcp_abd" ctrlrange="-0.698 0.698" forcerange="-0.2 0.2" biastype="affine" gainprm="0.413931" biasprm="0 -0.413931 -0.0187322"/>
-    <general name="r_pinky_pip" joint="r_pinky_pip" ctrlrange="-1.047 2.094" forcerange="-0.3 0.3" biastype="affine" gainprm="0.227294" biasprm="0 -0.227294 -0.00951005"/>
-    <general name="r_pinky_dip" joint="r_pinky_dip" ctrlrange="-1.047 1.57" forcerange="-0.3 0.3" biastype="affine" gainprm="0.196472" biasprm="0 -0.196472 -0.0090173"/>
+    <position name="r_thumb_cmc_flex" joint="r_thumb_cmc_flex" ctrlrange="-1.187 1.291"/>
+    <position name="r_thumb_cmc_abd" joint="r_thumb_cmc_abd" ctrlrange="-1.484 0.698"/>
+    <position name="r_thumb_mcp" joint="r_thumb_mcp" ctrlrange="-1.047 1.57"/>
+    <position name="r_thumb_ip" joint="r_thumb_ip" ctrlrange="-1.047 1.57"/>
+    <position name="r_index_finger_mcp_flex" joint="r_index_finger_mcp_flex" ctrlrange="-1.047 1.57"/>
+    <position name="r_index_finger_mcp_abd" joint="r_index_finger_mcp_abd" ctrlrange="-0.698 0.698"/>
+    <position name="r_index_finger_pip" joint="r_index_finger_pip" ctrlrange="-1.047 2.094"/>
+    <position name="r_index_finger_dip" joint="r_index_finger_dip" ctrlrange="-1.047 1.57"/>
+    <position name="r_middle_finger_mcp_flex" joint="r_middle_finger_mcp_flex" ctrlrange="-1.047 1.57"/>
+    <position name="r_middle_finger_mcp_abd" joint="r_middle_finger_mcp_abd" ctrlrange="-0.698 0.698"/>
+    <position name="r_middle_finger_pip" joint="r_middle_finger_pip" ctrlrange="-1.047 2.094"/>
+    <position name="r_middle_finger_dip" joint="r_middle_finger_dip" ctrlrange="-1.047 1.57"/>
+    <position name="r_ring_finger_mcp_flex" joint="r_ring_finger_mcp_flex" ctrlrange="-1.047 1.57"/>
+    <position name="r_ring_finger_mcp_abd" joint="r_ring_finger_mcp_abd" ctrlrange="-0.698 0.698"/>
+    <position name="r_ring_finger_pip" joint="r_ring_finger_pip" ctrlrange="-1.047 2.094"/>
+    <position name="r_ring_finger_dip" joint="r_ring_finger_dip" ctrlrange="-1.047 1.57"/>
+    <position name="r_pinky_mcp_flex" joint="r_pinky_mcp_flex" ctrlrange="-1.047 1.57"/>
+    <position name="r_pinky_mcp_abd" joint="r_pinky_mcp_abd" ctrlrange="-0.698 0.698"/>
+    <position name="r_pinky_pip" joint="r_pinky_pip" ctrlrange="-1.047 2.094"/>
+    <position name="r_pinky_dip" joint="r_pinky_dip" ctrlrange="-1.047 1.57"/>
   </actuator>
 </mujoco>

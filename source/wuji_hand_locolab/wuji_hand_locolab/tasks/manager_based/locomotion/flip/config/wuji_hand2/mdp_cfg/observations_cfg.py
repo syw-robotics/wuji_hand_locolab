@@ -6,10 +6,10 @@ from isaaclab.managers import ObservationTermCfg
 from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp as mdp
-from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg.observations_cfg import (
+from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import (
     CriticCfg as WalkCriticCfg,
 )
-from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg.observations_cfg import (
+from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import (
     PolicyCfg as WalkPolicyCfg,
 )
 

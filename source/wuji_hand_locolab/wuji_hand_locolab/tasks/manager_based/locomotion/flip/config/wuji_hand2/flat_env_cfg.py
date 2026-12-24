@@ -6,15 +6,13 @@
 
 from isaaclab.utils import configclass
 
-from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.base_env_cfg import HandPlayMixin
-from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.flat_env_cfg import FreeHandEnvCfg
-from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg.terminations_cfg import (
-    BaseTerminationsCfg,
+from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.base_env_cfg import (
+    FreeHandEnvCfg,
+    HandPlayMixin,
 )
+from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import BaseTerminationsCfg
 
-from .mdp_cfg.actions_cfg import ActionsCfg
-from .mdp_cfg.observations_cfg import ObservationsCfg
-from .mdp_cfg.rewards_cfg import RewardsCfg, SideRewardsCfg
+from .mdp_cfg import ActionsCfg, ObservationsCfg, RewardsCfg, SideRewardsCfg
 
 
 @configclass

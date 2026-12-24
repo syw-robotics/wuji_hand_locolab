@@ -1,14 +1,18 @@
 # Copyright (c) 2026 Holiday Robotics
 # Adapted from wuji-isaaclab-exp (e9c8a59). See licenses/wuji-isaaclab-exp/LICENSE.
-# SPDX-License-Identifier: MIT
+# Original code is licensed under MIT.
+#
+# Copyright (c) 2026, The Loco Lab Project Developers.
+# Modifications are licensed under BSD-3-Clause.
 
 from isaaclab.managers import RewardTermCfg
 from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
+from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import STANCE_HEIGHT
 
-from . import COMMAND, FINGERS, MAX_SWING_TIPS, TIP_CONTACT, TIP_LINKS
+from . import COMMAND, FINGERS, GAIT_PERIOD, MAX_SWING_TIPS, STANCE_RATIO, TIP_CONTACT, TIP_LINKS
 
 SUPPORT_RADIUS_M = 0.012
 
@@ -104,3 +108,83 @@ class RewardsCfg:
     rocking = RewardTermCfg(func=mdp.ang_vel_xy_l2, weight=0.0)
     vertical = RewardTermCfg(func=mdp.lin_vel_z_l2, weight=0.0)
     joint_jerk = RewardTermCfg(func=mdp.JointJerk, weight=0.0, params={"scale": 3000.0})
+
+
+@configclass
+class ManeuverRewardsCfg(RewardsCfg):
+    """Track twist over a gait cycle to tolerate brief velocity changes at touchdown."""
+
+    ground_twist = RewardTermCfg(
+        func=mdp.GroundTwistTracking,
+        weight=0.0,
+        params={"command_name": COMMAND, "planar_std": 0.03, "yaw_std": 0.06, "time_constant": 0.5},
+    )
+    smooth_twist = RewardTermCfg(
+        func=mdp.SmoothedTwistTracking,
+        weight=3.0,
+        params={"command_name": COMMAND, "planar_std": 0.04, "yaw_std": 0.12, "time_constant": 0.18},
+    )
+
+
+@configclass
+class SmoothRewardsCfg(ManeuverRewardsCfg):
+    """Adds costs on uneven action increments and on joint acceleration."""
+
+    smoothness = RewardTermCfg(func=loco_mdp.action_smoothness_l2, weight=-0.04)
+    joint_acc = RewardTermCfg(func=loco_mdp.joint_acc_l2, weight=-1.6e-6)
+
+
+@configclass
+class BipedRewardsCfg:
+    """Rewards for following the command with two fingers that step in time with the gait clock."""
+
+    twist_error = RewardTermCfg(
+        func=mdp.twist_error, weight=0.0, params={"command_name": COMMAND, "linear_scale": 0.025, "yaw_scale": 0.08}
+    )
+    joint_jerk = RewardTermCfg(func=mdp.JointJerk, weight=0.0, params={"scale": 3000.0})
+    ground_twist = RewardTermCfg(
+        func=mdp.GroundTwistTracking,
+        weight=0.0,
+        params={"command_name": COMMAND, "planar_std": 0.025, "yaw_std": 0.06, "time_constant": 2 * GAIT_PERIOD},
+    )
+    track_planar_velocity = RewardTermCfg(
+        func=loco_mdp.track_lin_vel_xy_exp, weight=2.5, params={"command_name": COMMAND, "std": 0.112}
+    )
+    track_yaw_rate = RewardTermCfg(
+        func=loco_mdp.track_ang_vel_z_exp, weight=1.0, params={"command_name": COMMAND, "std": 0.707}
+    )
+    smooth_twist = RewardTermCfg(
+        func=mdp.SmoothedTwistTracking,
+        weight=0.0,
+        params={"command_name": COMMAND, "planar_std": 0.055, "yaw_std": 0.19, "time_constant": GAIT_PERIOD},
+    )
+    tilt = RewardTermCfg(func=loco_mdp.flat_orientation_l2, weight=-2.0)
+    rocking = RewardTermCfg(func=loco_mdp.ang_vel_xy_l2, weight=-0.05)
+    vertical = RewardTermCfg(func=loco_mdp.lin_vel_z_l2, weight=-5.0)
+    action_rate_l2 = RewardTermCfg(func=loco_mdp.action_rate_l2, weight=-0.025)
+    smoothness = RewardTermCfg(func=loco_mdp.action_smoothness_l2, weight=-0.004)
+    joint_acc = RewardTermCfg(func=loco_mdp.joint_acc_l2, weight=-2.5e-7)
+    joint_limits = RewardTermCfg(func=loco_mdp.joint_pos_limits, weight=-10.0)
+    failure = RewardTermCfg(func=loco_mdp.is_terminated, weight=-150.0)
+    alive = RewardTermCfg(func=loco_mdp.is_alive, weight=0.8)
+    gait = RewardTermCfg(
+        func=mdp.biped.clock_match,
+        weight=0.65,
+        params={"period": GAIT_PERIOD, "stance": STANCE_RATIO, "command_name": COMMAND},
+    )
+    clearance = RewardTermCfg(
+        func=mdp.biped.step_height,
+        weight=-18.0,
+        params={
+            "height": 0.015,
+            "stance_height": 0.0,
+            "smooth": False,
+            "period": GAIT_PERIOD,
+            "stance": STANCE_RATIO,
+            "command_name": COMMAND,
+        },
+    )
+    slip = RewardTermCfg(func=mdp.biped.foot_motion, weight=-0.65)
+    landing = RewardTermCfg(func=mdp.biped.landing_load, weight=-0.01)
+    arms = RewardTermCfg(func=loco_mdp.joint_deviation_l2, weight=-0.5)
+    arm_speed = RewardTermCfg(func=loco_mdp.joint_vel_l2, weight=0.0)

@@ -73,7 +73,7 @@ env.observations.policy.base_ang_vel.delay_max_lag=1
 
 ## Record a rollout
 
-The [rollout tool](../scripts/tools/record_hand_rollout.py) uses the registered play environment. It requires OpenCV and SciPy. Video output also requires FFmpeg and a MuJoCo rendering backend. Set `CHECKPOINT` to a trained OmniSmooth checkpoint and pass its matching overrides.
+The [rollout tool](../scripts/tools/record_hand_rollout.py) uses the registered play environment. Scoring requires NumPy and SciPy. Install OpenCV and FFmpeg and select a MuJoCo rendering backend for video, or use `--no-video` for metrics only. Set `CHECKPOINT` to a trained OmniSmooth checkpoint and pass its matching overrides.
 
 ```bash
 task=Velocity-OmniSmooth-WujiHand2
@@ -89,7 +89,7 @@ Use `--course` with Flat, Omni or OmniSmooth for four consecutive five-second co
 
 ## Contact and tracking
 
-In `metrics.json`, check `planar_mae_m_s` and `yaw_mae_rad_s` for tracking error. For five-finger walking, `five_finger_contact` reports ground support for the thumb, index, middle, ring and little finger, in that order. The [offline metrics](../source/wuji_hand_locolab/wuji_hand_locolab/utils/locomotion_metrics.py) score the saved trace.
+In `metrics.json`, check `planar_mae_m_s` and `yaw_mae_rad_s` for tracking error. For five-finger walking, `five_finger_contact` reports ground support for the thumb, index, middle, ring and little finger, in that order. The [offline metrics](../source/wuji_hand_locolab/wuji_hand_locolab/utils/locomotion/metrics.py) score the saved trace.
 
 - **Walking** — Skip the first 0.5 s. Each digit must exceed 0.2 N in at least 10% of moving frames and contribute at least 2.5% of total fingertip load. Unloaded intervals may last up to 0.50 s. Read `moving_duty`, `load_share` and `max_gap_s` for these three measures. A single-frame impulse does not interrupt a long swing.
 - **Stopping** — Score stops of at least 1 s following motion. Allow 0.5 s to settle after the command reaches zero. All five digits must exceed 0.2 N in every scored frame. The target is `stopped_all = 1.0`. A null value means there was no qualifying stop. Use `stopped_duty` to identify individual fingers that lifted.

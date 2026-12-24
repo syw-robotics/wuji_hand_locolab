@@ -3,18 +3,29 @@
 
 """Test hand motion scoring on synthetic traces without loading a simulator or a policy."""
 
-from importlib.util import module_from_spec, spec_from_file_location
-from pathlib import Path
-
 import numpy as np
 import pytest
 
-from wuji_hand_locolab.utils import locomotion_metrics as scoring
+from wuji_hand_locolab.utils.locomotion import metrics as scoring
+from wuji_hand_locolab.utils.locomotion import rollout as recorder
 
-_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "tools" / "record_hand_rollout.py"
-spec = spec_from_file_location("record_hand_rollout", _SCRIPT)
-recorder = module_from_spec(spec)
-spec.loader.exec_module(recorder)
+
+@pytest.mark.parametrize("width", [77, 80, 81])
+def test_trace_layout_preserves_sample_order(width):
+    states = np.arange(3 * width, dtype=np.float32).reshape(3, width)
+    trace = recorder.unpack(states, 0.02, False)
+    assert trace["sites"].shape == (3, 5, 3)
+    assert trace["palm"].shape == (3,)
+    assert ("command" in trace) == (width >= 80)
+    assert ("nonfoot" in trace) == (width == 81)
+    fields = [v.reshape(3, -1) for v in trace.values() if v.ndim]
+    np.testing.assert_array_equal(np.concatenate(fields, axis=1), states)
+
+
+@pytest.mark.parametrize("width", [76, 78, 79, 82])
+def test_rejects_incomplete_and_unknown_trace_layouts(width):
+    with pytest.raises(ValueError, match="shape"):
+        recorder.unpack(np.zeros((3, width)), 0.02, False)
 
 
 def rotation(axis, fraction):
@@ -107,20 +118,8 @@ def test_walk_uses_initial_heading_and_requires_support(tmp_path, speed):
         ("Arc", (0.10, 0.0, 0.38)),
     ],
 )
-def test_specialist_commands_and_heading(mode, twist):
+def test_specialist_heading(mode, twist):
     task = f"Velocity-{mode}-WujiHand2"
-    for suffix in ("", "-Play"):
-        env, agent = recorder.resolve_task_config(task + suffix, "z_rl_cfg_entry_point", overrides=[])
-        env.validate()
-        runner = agent.to_dict()
-        assert runner["algorithm"]["learning_rate"] == 3.0e-4
-        assert runner["max_iterations"] == 6001
-        assert runner["actor"]["distribution_cfg"]["class_name"] == "GaussianDistribution"
-        assert "stochastic" not in runner["actor"]
-        assert env.curriculum is None
-        assert env.commands.twist.rel_standing_envs == 0.0
-        ranges = env.commands.twist.ranges
-        assert [ranges.lin_vel_x, ranges.lin_vel_y, ranges.ang_vel_z] == [(v, v) for v in twist]
     n = 400
     t = 0.02 * np.arange(n)
     angle = 2.9 + twist[2] * t
@@ -149,10 +148,6 @@ def test_specialist_commands_and_heading(mode, twist):
 
 def test_recovery_requires_tilt_then_restored_stance():
     task = "Recovery-Side-WujiHand2"
-    cfg, _ = recorder.resolve_task_config(task + "-Play", "z_rl_cfg_entry_point", overrides=[])
-    cfg.validate()
-    assert cfg.events.reset_base.params["pose_range"]["roll"] == (1.75, 1.95)
-    assert cfg.actions.joint_pos.no_load_speed is not None
     trace = rotation(0, 0)
     trace["position"][:, 2] = 0.132
     trace["gravity"][0] = (0.0, -0.96, 0.28)
@@ -162,36 +157,24 @@ def test_recovery_requires_tilt_then_restored_stance():
         assert not scoring.recovered(score | bad)
 
 
-def test_course_is_reproducible_and_only_scores_completed_episodes():
-    a = recorder.command_course(256, 31415)
-    np.testing.assert_array_equal(a, recorder.command_course(256, 31415))
-    assert a.shape == (4, 256, 3)
-    assert ((a >= [-0.18, -0.14, -0.45]) & (a <= [0.24, 0.14, 0.45])).all()
-    assert (a == 0).all(axis=2).any()
-    assert not np.array_equal(a, recorder.command_course(256, 42))
+def test_course_only_scores_completed_episodes():
     good = {"course": True, "timeout": True, "seconds": 20.0}
     assert scoring.check_motion(good) == ("completed", True)
     assert scoring.check_motion(good | {"timeout": False}) == ("completed", False)
     assert scoring.check_motion(good | {"seconds": 8}) == ("completed", False)
 
 
-def test_omni_uses_full_ranges_without_overwriting_the_flat_curriculum():
-    for name, speed, scheduled in (("Omni", 0.24, False), ("Flat", 0.18, True)):
-        cfg, _ = recorder.resolve_task_config(f"Velocity-{name}-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
-        cfg.validate()
-        assert cfg.commands.twist.ranges.lin_vel_x[1] == speed
-        assert cfg.commands.twist.rel_standing_envs == 0.15
-        assert (cfg.curriculum is not None) == scheduled
-
-
 def test_inset_uses_initial_heading_and_one_scale_for_both_axes():
+    pytest.importorskip("cv2")
+    from wuji_hand_locolab.utils.locomotion import video
+
     q = np.array([[0.0, 0.0, np.sqrt(0.5), np.sqrt(0.5)]])
     trace = {"xyzw": q, "position": np.array([[2, 1, 0], [2, 2, 0], [1, 2, 0]])}
-    path, scale = recorder.plan_view(trace)
+    path, scale = video.plan_view(trace)
     assert scale == pytest.approx(152.0)
     np.testing.assert_array_equal(np.diff(path, axis=0), [[152, 0], [0, -152]])
     frame = np.zeros((720, 1280, 3), dtype=np.uint8)
-    recorder.draw_path(frame, path, scale, 2, 0.0, np.array([0.1, 0.0, 0.25]))
+    video.draw_path(frame, path, scale, 2, 0.0, np.array([0.1, 0.0, 0.25]))
     assert frame[84:345, 1035:1257].any()
 
 

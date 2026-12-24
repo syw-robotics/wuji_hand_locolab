@@ -5,7 +5,7 @@
 from isaaclab.utils import configclass
 
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import NO_LOAD_SPEED
-from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg.actions_cfg import (
+from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import (
     ActionsCfg as WalkActionsCfg,
 )
 

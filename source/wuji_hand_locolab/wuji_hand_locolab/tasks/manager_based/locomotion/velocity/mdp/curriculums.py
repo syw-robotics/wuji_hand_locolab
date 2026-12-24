@@ -61,7 +61,7 @@ def reduce_free_motion(env: ManagerBasedRLEnv, env_ids: torch.Tensor, steps: int
     """
     if steps <= 0:
         return 1.0
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_locomotion import HAND2_POSITION_SCALE
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_POSITION_SCALE
 
     action = env.action_manager.get_term("joint_pos")
     progress = min(env.common_step_counter / steps, 1.0)

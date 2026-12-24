@@ -12,8 +12,11 @@ Reference: https://github.com/wuji-technology/wuji-description
 """
 
 import os
+from pathlib import Path
+from xml.etree import ElementTree
 
 from isaaclab.assets.articulation import ArticulationCfg
+from isaaclab.sensors import FrameTransformerCfg, OffsetCfg
 from isaaclab.sim.schemas import UsdPhysicsRigidBodyCfg
 from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
 
@@ -90,3 +93,31 @@ WUJI_HAND2_RIGHT_CFG = LocoLabArticulationCfg(
     joint_sdk_names=HAND2_JOINT_SDK_NAMES,
 )
 """Configuration for the Wuji Hand 2 right hand, fixed at its mount, with the reorientation collision overlay."""
+
+
+HAND2_POSITION_SCALE = {name: 0.25 * limit / kp for name, (kp, _, limit) in HAND2_DRIVE.items()}
+
+DIGITS = ("thumb", "index_finger", "middle_finger", "ring_finger", "pinky")
+TIP_LINK_NAMES = [f"r_{digit}_distal" for digit in DIGITS]
+
+
+def fingertip_frames_cfg(xml_path: str | Path = _HAND2_RIGHT_REORIENT_XML) -> FrameTransformerCfg:
+    """Read the five tip offsets from MJCF in SDK order and track them relative to the mount.
+
+    The hand must be spawned at ``{ENV_REGEX_NS}/Robot``.
+    """
+    xml = ElementTree.parse(xml_path)
+    frames = []
+    for digit, link in zip(DIGITS, TIP_LINK_NAMES, strict=True):
+        name = f"r_{digit}_tip"
+        site = xml.find(f".//body[@name='{link}']/site[@name='{name}']")
+        if site is None:
+            raise ValueError(f"Missing fingertip {name} on {link} in {xml_path}")
+        frames.append(
+            FrameTransformerCfg.FrameCfg(
+                prim_path=f"{{ENV_REGEX_NS}}/Robot/{link}",
+                name=name,
+                offset=OffsetCfg(pos=tuple(map(float, site.attrib["pos"].split()))),
+            )
+        )
+    return FrameTransformerCfg(prim_path="{ENV_REGEX_NS}/Robot/r_mount", target_frames=frames)

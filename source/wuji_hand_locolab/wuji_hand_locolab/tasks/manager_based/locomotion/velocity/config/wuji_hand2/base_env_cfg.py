@@ -5,14 +5,19 @@
 """Scene, timing and play settings shared by the Wuji Hand 2 locomotion tasks."""
 
 import isaaclab.sim as sim_utils
-from isaaclab.assets import AssetBaseCfg
+from isaaclab.assets import ArticulationCfg, AssetBaseCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.scene import InteractiveSceneCfg
+from isaaclab.sensors import ContactSensorCfg, FrameTransformerCfg
 from isaaclab.utils import configclass
 from isaaclab.visualizers import VisualizerCfg
 
 from locolab.utils.scene import white_sky_light_cfg
-from wuji_hand_locolab.utils.locomotion_physics import HandPhysicsCfg
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import fingertip_frames_cfg
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import FREE_XML, WUJI_HAND2_FREE_CFG
+from wuji_hand_locolab.utils.physics import LocomotionPhysicsCfg
+
+from .mdp_cfg import EventsCfg, PlayEventsCfg
 
 GROUND = "/World/Ground"
 
@@ -48,10 +53,46 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
         self.decimation = 4
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
-        self.sim.physics = HandPhysicsCfg()
+        self.sim.physics = LocomotionPhysicsCfg()
         self.sim.default_visualizer_cfg = VisualizerCfg(eye=(0.45, -0.45, 0.35), lookat=(0.0, 0.0, 0.05))
 
     def configure_play(self) -> None:
         """Run one environment with noise-free policy observations. Subclasses add their own play settings."""
         self.scene.num_envs = 1
         self.observations.policy.enable_corruption = False
+
+
+@configclass
+class HandLocoSceneCfg(HandSceneCfg):
+    """Free hand with fingertip frames and contact sensors on the fingertips and the palm."""
+
+    robot: ArticulationCfg = WUJI_HAND2_FREE_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+    sites: FrameTransformerCfg = fingertip_frames_cfg(FREE_XML)
+
+    fingertip_contact: ContactSensorCfg = ContactSensorCfg(
+        prim_path="{ENV_REGEX_NS}/Robot/r_.*_distal",
+        filter_shape_prim_expr=[f"{GROUND}/.*"],
+        update_period=0.0,
+        track_air_time=True,
+    )
+
+    palm_contact: ContactSensorCfg = ContactSensorCfg(
+        prim_path="{ENV_REGEX_NS}/Robot/r_(mount|wrist)",
+        filter_shape_prim_expr=[f"{GROUND}/.*"],
+        update_period=0.0,
+    )
+
+
+@configclass
+class FreeHandEnvCfg(HandBaseEnvCfg):
+    """Randomized WH120 hand on flat ground, the common base of the walking, roll and recovery tasks."""
+
+    scene: HandLocoSceneCfg = HandLocoSceneCfg(num_envs=4096)
+    events: EventsCfg = EventsCfg()
+
+    def configure_play(self) -> None:
+        """Keep reset noise and disable domain randomization and external pushes."""
+        super().configure_play()
+        self.events = PlayEventsCfg(
+            reset_base=self.events.reset_base, reset_robot_joints=self.events.reset_robot_joints
+        )

@@ -1,6 +1,9 @@
 # Copyright (c) 2026 Holiday Robotics
 # Adapted from wuji-isaaclab-exp (e9c8a59). See licenses/wuji-isaaclab-exp/LICENSE.
-# SPDX-License-Identifier: MIT
+# Original code is licensed under MIT.
+#
+# Copyright (c) 2026, The Loco Lab Project Developers.
+# Modifications are licensed under BSD-3-Clause.
 
 from isaaclab.managers import ObservationGroupCfg, ObservationTermCfg
 from isaaclab.utils import configclass
@@ -8,7 +11,7 @@ from isaaclab.utils.noise import UniformNoiseCfg
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
 
-from . import ACTION, COMMAND, FINGERS, TIP_CONTACT
+from . import ACTION, COMMAND, FINGERS, GAIT_PERIOD, TIP_CONTACT, pair_selectors
 
 LAST_ACTION = ObservationTermCfg(func=mdp.last_action, params={"action_name": ACTION})
 
@@ -68,3 +71,48 @@ class ObservationsCfg:
 
     policy: PolicyCfg = PolicyCfg()
     critic: CriticCfg = CriticCfg()
+
+
+@configclass
+class BipedPolicyCfg(ObservationGroupCfg):
+    """Combine root motion, the velocity command, gait phase, joint state and previous actions into 71 inputs."""
+
+    base_ang_vel = ObservationTermCfg(func=mdp.base_ang_vel, noise=UniformNoiseCfg(n_min=-0.12, n_max=0.12))
+    projected_gravity = ObservationTermCfg(func=mdp.projected_gravity, noise=UniformNoiseCfg(n_min=-0.008, n_max=0.008))
+    command = ObservationTermCfg(func=mdp.generated_commands, params={"command_name": COMMAND})
+    phase = ObservationTermCfg(func=mdp.biped.walking_clock, params={"command_name": COMMAND, "period": GAIT_PERIOD})
+    joint_pos = ObservationTermCfg(
+        func=mdp.joint_pos_rel, params={"asset_cfg": FINGERS}, noise=UniformNoiseCfg(n_min=-0.008, n_max=0.008)
+    )
+    joint_vel = ObservationTermCfg(
+        func=mdp.joint_vel_rel,
+        params={"asset_cfg": FINGERS},
+        noise=UniformNoiseCfg(n_min=-0.65, n_max=0.65),
+        scale=0.1,
+    )
+    last_action = ObservationTermCfg(func=mdp.last_action)
+
+    def __post_init__(self) -> None:
+        self.enable_corruption = True
+        self.concatenate_terms = True
+
+
+@configclass
+class BipedCriticCfg(BipedPolicyCfg):
+    """The actor's inputs without noise, plus root velocity, root height and the ground load of each walking finger."""
+
+    base_lin_vel = ObservationTermCfg(func=mdp.root_link_lin_vel_b)
+    base_height = ObservationTermCfg(func=mdp.root_clearance)
+    load = ObservationTermCfg(func=mdp.biped.foot_forces, params={"sensor_cfg": pair_selectors("IM")[0]}, scale=0.1)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.enable_corruption = False
+
+
+@configclass
+class BipedObservationsCfg:
+    """Noisy inputs for the actor and privileged ones for the critic."""
+
+    policy: BipedPolicyCfg = BipedPolicyCfg()
+    critic: BipedCriticCfg = BipedCriticCfg()

@@ -2,4 +2,4 @@
 # All rights reserved.
 # Modifications are licensed under BSD-3-Clause.
 
-"""Utilities shared by the manipulation environments."""
+"""Utilities for Wuji Hand 2 manipulation and locomotion."""

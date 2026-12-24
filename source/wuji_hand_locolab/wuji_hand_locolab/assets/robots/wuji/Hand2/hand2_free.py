@@ -42,5 +42,4 @@ WUJI_HAND2_FREE_CFG = WUJI_HAND2_RIGHT_CFG.replace(
     ),
     init_state=ArticulationCfg.InitialStateCfg(pos=(0.0, 0.0, STANCE_HEIGHT), joint_pos=STANCE_JOINT_POS),
     actuators=FREE_HAND_ACTUATORS,
-    soft_joint_pos_limit_factor=0.9,
 )

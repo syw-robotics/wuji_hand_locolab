@@ -1,7 +1,11 @@
 # Copyright (c) 2026 Holiday Robotics
 # Adapted from wuji-isaaclab-exp (e9c8a59). See licenses/wuji-isaaclab-exp/LICENSE.
-# SPDX-License-Identifier: MIT
+# Original code is licensed under MIT.
+#
+# Copyright (c) 2026, The Loco Lab Project Developers.
+# Modifications are licensed under BSD-3-Clause.
 
+from isaaclab.managers import CurriculumTermCfg
 from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
@@ -29,3 +33,10 @@ class CurriculumCfg:
         func=mdp.command_velocity_stages,
         params={"command_name": COMMAND, "stages": twist_stages(TWIST_STAGE_STEPS)},
     )
+
+
+@configclass
+class CurlCurriculumCfg:
+    """Reduce action scales on the three unused digits as a policy learns to keep them curled."""
+
+    free_motion = CurriculumTermCfg(func=mdp.reduce_free_motion, params={"steps": 0})

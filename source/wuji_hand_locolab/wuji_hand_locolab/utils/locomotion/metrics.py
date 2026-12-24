@@ -20,6 +20,8 @@ import hashlib
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from . import FINGER_PAIRS
+
 TIP_CONTACT_N = 0.05
 
 
@@ -297,9 +299,7 @@ def measure_walking_contact(trace: dict, min_load: float = 0.2, max_swing: float
 
 def measure_biped(trace: dict, pair: str) -> dict:
     """Measure alternating steps, ground contact and unused-finger motion for the chosen pair."""
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg.biped import PAIRS
-
-    feet = PAIRS[pair]
+    feet = FINGER_PAIRS[pair]
     # Tuck poses intentionally change the other twelve joint coordinates.
     support_joints = trace["joints"][0].reshape(5, 4)[list(feet)].reshape(-1)
     body = [trace[k][0] for k in ("position", "xyzw", "linear", "angular")]

@@ -1,0 +1,159 @@
+# Copyright (c) 2026, The Loco Lab Project Developers.
+# SPDX-License-Identifier: BSD-3-Clause
+
+"""Resolve all training and playback presets without starting the simulator."""
+
+from xml.etree import ElementTree
+
+import gymnasium as gym
+import numpy as np
+import pytest
+
+from isaaclab_tasks.utils.hydra import resolve_task_config
+from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
+
+import locolab.tasks  # noqa: F401
+from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
+from wuji_hand_locolab.utils.locomotion.rollout import command_course, registered_tasks
+
+
+def test_smooth_retains_velocity_policy_interface():
+    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.maneuver_env_cfg import (
+        WujiHand2ForwardEnvCfg,
+        WujiHand2SmoothEnvCfg,
+    )
+
+    before, after = WujiHand2ForwardEnvCfg(), WujiHand2SmoothEnvCfg()
+    assert before.actions.joint_pos.alpha > after.actions.joint_pos.alpha > 0
+    assert after.commands.twist.ranges.lin_vel_x == before.commands.twist.ranges.lin_vel_x
+    assert after.rewards.joint_acc.weight < 0 and after.rewards.smoothness.weight < 0
+    assert list(after.observations.policy.__dict__) == list(before.observations.policy.__dict__)
+
+
+@pytest.mark.parametrize("variant,alpha", [("Smooth", 0.25), ("OmniSmooth", 0.32)])
+@pytest.mark.parametrize("play", [False, True])
+def test_smooth_command_profiles(variant, alpha, play):
+    task = f"Velocity-{variant}-WujiHand2" + ("-Play" if play else "")
+    env, _ = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
+    env.validate()
+    assert env.rewards.joint_acc.func is loco_mdp.joint_acc_l2
+    assert env.actions.joint_pos.alpha == alpha
+    assert env.actions.joint_pos.joint_names == JOINT_NAMES
+    assert env.rewards.smoothness.weight < 0 and env.rewards.joint_acc.weight < 0
+    assert env.commands.twist.ranges.lin_vel_x == ((0.12, 0.12) if variant == "Smooth" else (-0.18, 0.24))
+
+
+@pytest.mark.parametrize("task", registered_tasks())
+@pytest.mark.parametrize("suffix", ["", "-Play"])
+def test_native_zrl_registration(task, suffix):
+    from z_rl.adaptor.isaaclab import ZRlOnPolicyRunnerCfg
+
+    name = task + suffix
+    spec = gym.spec(name)
+    assert spec.kwargs["env_cfg_entry_point"].startswith("wuji_hand_locolab.")
+    assert spec.kwargs["z_rl_cfg_entry_point"].startswith("wuji_hand_locolab.")
+    env, runner = resolve_task_config(name, "z_rl_cfg_entry_point", overrides=[])
+    env.validate()
+    runner.validate()
+    assert type(env).__name__.startswith("WujiHand2")
+    assert isinstance(runner, ZRlOnPolicyRunnerCfg)
+    assert not runner.resume
+    assert runner.algorithm.optimizer == "adam"
+    assert not runner.algorithm.symmetry_augmentation
+    assert runner.num_steps_per_env % runner.algorithm.num_mini_batches == 0
+    if "-High" in task:
+        assert env.pair == task.split("-")[2]
+        assert env.rewards.clearance.weight == -95.0
+        assert env.rewards.smooth_twist.params["planar_std"] == 0.04
+
+
+def test_play_resolves_only_its_own_experiment():
+
+    ids = [
+        name
+        for name in gym.registry
+        if name.endswith("-WujiHand2") and name.startswith(("Velocity-", "Flip-", "Recovery-"))
+    ]
+    assert len(ids) == 21
+    assert sorted(ids) == registered_tasks()
+    key = "z_rl_cfg_entry_point"
+    dirs = {load_cfg_from_registry(task, key).experiment_name for task in ids}
+    assert len(dirs) == len(ids)
+    for task in ids:
+        assert gym.spec(task).kwargs[key] == gym.spec(task + "-Play").kwargs[key]
+        for task_id in (task, task + "-Play"):
+            entries = gym.spec(task_id).kwargs
+            assert entries["env_cfg_entry_point"].startswith("wuji_hand_locolab.tasks.manager_based.locomotion.")
+            assert entries[key].startswith("wuji_hand_locolab.tasks.manager_based.locomotion.")
+    assert "wuji_hand2_cube_reorient" not in dirs
+
+
+@pytest.mark.parametrize("play", [False, True])
+def test_cube_still_resolves_with_a_fixed_hand_after_locomotion(play):
+    """A locomotion configuration must never change the existing manipulation task."""
+    from locolab.utils.viewer.assets import robot_mjcf_path
+
+    suffix = "-Play" if play else ""
+    entry = "z_rl_cfg_entry_point"
+    resolve_task_config(f"Velocity-OmniSmooth-WujiHand2{suffix}", entry, overrides=[])
+    cube, runner = resolve_task_config(f"Reorient-Cube-WujiHand2{suffix}", entry, overrides=[])
+    cube.validate()
+    assert runner.experiment_name == "wuji_hand2_cube_reorient"
+    assert cube.scene.num_envs == (10 if play else 8192)
+    xml = ElementTree.parse(robot_mjcf_path(cube.scene.robot))
+    assert not xml.findall(".//joint[@type='free']")
+    assert not xml.findall(".//freejoint")
+
+
+@pytest.mark.parametrize(
+    "mode,twist",
+    [
+        ("Forward", (0.12, 0.0, 0.0)),
+        ("Backward", (-0.09, 0.0, 0.0)),
+        ("Strafe", (0.0, 0.08, 0.0)),
+        ("Pivot", (0.0, 0.0, 0.42)),
+        ("Arc", (0.10, 0.0, 0.38)),
+    ],
+)
+def test_specialist_commands(mode, twist):
+    task = f"Velocity-{mode}-WujiHand2"
+    for suffix in ("", "-Play"):
+        env, agent = resolve_task_config(task + suffix, "z_rl_cfg_entry_point", overrides=[])
+        env.validate()
+        runner = agent.to_dict()
+        assert runner["algorithm"]["learning_rate"] == 3.0e-4
+        assert runner["max_iterations"] == 6001
+        assert runner["actor"]["distribution_cfg"]["class_name"] == "GaussianDistribution"
+        assert "stochastic" not in runner["actor"]
+        assert env.curriculum is None
+        assert env.commands.twist.rel_standing_envs == 0.0
+        ranges = env.commands.twist.ranges
+        assert [ranges.lin_vel_x, ranges.lin_vel_y, ranges.ang_vel_z] == [(v, v) for v in twist]
+
+
+@pytest.mark.parametrize("suffix", ["", "-Play"])
+def test_recovery_reset(suffix):
+    task = "Recovery-Side-WujiHand2"
+    cfg, _ = resolve_task_config(task + suffix, "z_rl_cfg_entry_point", overrides=[])
+    cfg.validate()
+    assert cfg.events.reset_base.params["pose_range"]["roll"] == (1.75, 1.95)
+    assert cfg.actions.joint_pos.no_load_speed is not None
+
+
+def test_course_is_reproducible():
+    a = command_course(256, 31415)
+    np.testing.assert_array_equal(a, command_course(256, 31415))
+    assert a.shape == (4, 256, 3)
+    assert ((a >= [-0.18, -0.14, -0.45]) & (a <= [0.24, 0.14, 0.45])).all()
+    assert (a == 0).all(axis=2).any()
+    assert not np.array_equal(a, command_course(256, 42))
+
+
+def test_omni_uses_full_ranges_without_overwriting_the_flat_curriculum():
+    for name, speed, scheduled in (("Omni", 0.24, False), ("Flat", 0.18, True)):
+        cfg, _ = resolve_task_config(f"Velocity-{name}-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
+        cfg.validate()
+        assert cfg.commands.twist.ranges.lin_vel_x[1] == speed
+        assert cfg.commands.twist.rel_standing_envs == 0.15
+        assert (cfg.curriculum is not None) == scheduled

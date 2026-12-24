@@ -1,6 +1,9 @@
 # Copyright (c) 2026 Holiday Robotics
 # Adapted from wuji-isaaclab-exp (e9c8a59). See licenses/wuji-isaaclab-exp/LICENSE.
-# SPDX-License-Identifier: MIT
+# Original code is licensed under MIT.
+#
+# Copyright (c) 2026, The Loco Lab Project Developers.
+# Modifications are licensed under BSD-3-Clause.
 
 """Domain randomization, reset noise and pushes of the five-finger tasks."""
 
@@ -138,4 +141,24 @@ class EventsCfg(PlayEventsCfg):
                 "yaw": (-0.25, 0.25),
             },
         },
+    )
+
+
+@configclass
+class BipedEventsCfg:
+    """Resets with a random heading and small offsets, without domain randomization or pushes."""
+
+    check_mount = EventTermCfg(func=mdp.biped.check_mount, mode="startup")
+    reset_base = EventTermCfg(
+        func=mdp.reset_root_state_uniform,
+        mode="reset",
+        params={
+            "pose_range": {"yaw": (-math.pi, math.pi), "x": (-0.05, 0.05), "y": (-0.05, 0.05)},
+            "velocity_range": {},
+        },
+    )
+    reset_robot_joints = EventTermCfg(
+        func=mdp.reset_joints_by_offset,
+        mode="reset",
+        params={"asset_cfg": FINGERS, "position_range": (-0.005, 0.005), "velocity_range": (-0.02, 0.02)},
     )

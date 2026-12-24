@@ -1,6 +1,9 @@
 # Copyright (c) 2026 Holiday Robotics
 # Adapted from wuji-isaaclab-exp (e9c8a59). See licenses/wuji-isaaclab-exp/LICENSE.
-# SPDX-License-Identifier: MIT
+# Original code is licensed under MIT.
+#
+# Copyright (c) 2026, The Loco Lab Project Developers.
+# Modifications are licensed under BSD-3-Clause.
 
 import math
 
@@ -8,8 +11,9 @@ from isaaclab.managers import TerminationTermCfg
 from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
+from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import TIP_LINK_NAMES
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import STANCE_HEIGHT
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_locomotion import TIP_LINK_NAMES
 
 from . import MAX_SWING_TIPS, TIP_CONTACT
 
@@ -39,3 +43,13 @@ class TerminationsCfg(BaseTerminationsCfg):
             "max_steps": UNSUPPORTED_STEPS,
         },
     )
+
+
+@configclass
+class BipedTerminationsCfg:
+    """End the gait on excessive tilt or ground contact above the force limit on a non-walking link."""
+
+    time_out = TerminationTermCfg(func=loco_mdp.time_out, time_out=True)
+    non_finite = TerminationTermCfg(func=mdp.non_finite_state)
+    fall = TerminationTermCfg(func=loco_mdp.bad_orientation, params={"limit_angle": math.radians(70)})
+    nonfoot = TerminationTermCfg(func=mdp.biped.nonfoot_ground, params={"threshold": 1.0})

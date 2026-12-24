@@ -29,7 +29,7 @@ register_manager_based_rl_env(
 register_manager_based_rl_env(
     task_id="Recovery-Side-WujiHand2",
     env_cfg_module=f"{__name__}.recovery_env_cfg",
-    env_cfg_name="SideRecoveryEnvCfg",
+    env_cfg_name="WujiHand2SideRecoveryEnvCfg",
     agent_cfg_entry_points={
         "z_rl_cfg_entry_point": f"{agents.__name__}.z_rl_ppo_cfg:WujiHand2SideRecoveryPPORunnerCfg",
     },
