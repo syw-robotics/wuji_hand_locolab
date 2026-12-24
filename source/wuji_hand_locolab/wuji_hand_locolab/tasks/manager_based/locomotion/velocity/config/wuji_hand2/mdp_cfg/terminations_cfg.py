@@ -24,7 +24,7 @@ UNSUPPORTED_STEPS = 6
 class BaseTerminationsCfg:
     """End an episode on timeout or invalid simulation state."""
 
-    time_out = TerminationTermCfg(func=mdp.time_out, time_out=True)
+    time_out = TerminationTermCfg(func=loco_mdp.time_out, time_out=True)
     unstable = TerminationTermCfg(func=mdp.non_finite_state)
 
 
@@ -34,7 +34,7 @@ class TerminationsCfg(BaseTerminationsCfg):
 
     palm_contact = TerminationTermCfg(func=mdp.palm_on_ground)
     collapsed = TerminationTermCfg(func=mdp.low_root, params={"minimum_height": 0.45 * STANCE_HEIGHT})
-    flipped = TerminationTermCfg(func=mdp.bad_orientation, params={"limit_angle": math.pi / 2})
+    flipped = TerminationTermCfg(func=loco_mdp.bad_orientation, params={"limit_angle": math.pi / 2})
     unsupported = TerminationTermCfg(
         func=mdp.Unsupported,
         params={

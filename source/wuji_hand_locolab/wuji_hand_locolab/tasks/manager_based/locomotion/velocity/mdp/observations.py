@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from isaaclab.envs.mdp import root_pos_w
 from isaaclab.managers import ManagerTermBase, SceneEntityCfg
 from isaaclab.utils import index_fill_
 from isaaclab.utils.math import scale_transform
@@ -36,7 +37,7 @@ def root_link_lin_vel_b(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg = ROBO
 
 def root_clearance(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg = ROBOT) -> torch.Tensor:
     """Height of the root link origin above the environment origin [m], shape (num_envs, 1)."""
-    return env.scene[asset_cfg.name].data.root_link_pos_w.torch[:, 2:] - env.scene.env_origins[:, 2:]
+    return root_pos_w(env, asset_cfg)[:, 2:]
 
 
 def ground_loads(force_matrix: torch.Tensor) -> torch.Tensor:

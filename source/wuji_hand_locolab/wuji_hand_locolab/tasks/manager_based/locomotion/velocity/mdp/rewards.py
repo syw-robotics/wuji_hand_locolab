@@ -20,6 +20,7 @@ import torch
 from isaaclab.envs.mdp import flat_orientation_l2, joint_pos_rel
 from isaaclab.managers import ManagerTermBase, SceneEntityCfg
 from isaaclab.utils import index_fill_
+from isaaclab.utils.math import wrap_to_pi
 
 from .observations import (
     ROBOT,
@@ -28,6 +29,7 @@ from .observations import (
     fingertip_velocity_xy,
     ground_loads,
     root_clearance,
+    root_link_lin_vel_b,
     support_margin,
 )
 
@@ -46,7 +48,7 @@ def track_planar_velocity(
     """
     command = env.command_manager.get_command(command_name)
     # Match the measured palm origin. The stock linear tracker measures the COM instead.
-    velocity = env.scene[asset_cfg.name].data.root_link_lin_vel_b.torch
+    velocity = root_link_lin_vel_b(env, asset_cfg)
     return torch.exp(-(command[:, :2] - velocity[:, :2]).square().sum(dim=1) / std**2)
 
 
@@ -211,11 +213,9 @@ class GroundTwistTracking(SmoothedTwistTracking):
     ) -> torch.Tensor:
         """Measure planar displacement in the heading frame halfway between the two samples."""
         robot = env.scene["robot"].data
-        x, y, z, w = robot.root_link_quat_w.torch.unbind(dim=1)
-        heading = torch.atan2(2 * (w * z + x * y), 1 - 2 * (y.square() + z.square()))
-        pose = torch.cat((robot.root_link_pos_w.torch[:, :2], heading[:, None]), dim=1)
+        pose = torch.cat((robot.root_link_pos_w.torch[:, :2], robot.heading_w.torch[:, None]), dim=1)
         dx, dy, turn = (pose - self.last).unbind(dim=1)
-        yaw = torch.atan2(turn.sin(), turn.cos())
+        yaw = wrap_to_pi(turn)
         mid = self.last[:, 2] + 0.5 * yaw
         c, s = mid.cos(), mid.sin()
         delta = torch.stack((c * dx + s * dy, c * dy - s * dx, yaw), dim=1)

@@ -5,7 +5,6 @@
 # Copyright (c) 2026, The Loco Lab Project Developers.
 # Modifications are licensed under BSD-3-Clause.
 
-from isaaclab.managers import CurriculumTermCfg
 from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
@@ -39,4 +38,4 @@ class CurriculumCfg:
 class CurlCurriculumCfg:
     """Reduce action scales on the three unused digits as a policy learns to keep them curled."""
 
-    free_motion = CurriculumTermCfg(func=mdp.reduce_free_motion, params={"steps": 0})
+    free_motion = ResumableCurriculumTermCfg(func=mdp.reduce_free_motion, params={"steps": 0})

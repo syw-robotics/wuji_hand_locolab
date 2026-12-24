@@ -18,9 +18,10 @@ import numpy as np
 
 from isaaclab.app import add_launcher_args, launch_simulation
 
-from isaaclab_tasks.utils.hydra import resolve_task_config, setup_preset_cli
+from isaaclab_tasks.utils.hydra import setup_preset_cli
 
 import locolab.tasks  # noqa: F401
+from locolab.entrypoints.common.playback import resolve_play_config
 from locolab.utils.mdp2.backend import make_mdp_env, wrap_z_rl_env
 from wuji_hand_locolab.utils.locomotion.metrics import evaluate_trace
 from wuji_hand_locolab.utils.locomotion.rollout import command_course, registered_tasks, save_trial_metrics, simulate
@@ -28,9 +29,8 @@ from wuji_hand_locolab.utils.locomotion.rollout import command_course, registere
 
 def configure(args: argparse.Namespace, cfg) -> None:
     """Apply trial settings in place and fix the reset pose for a single trial."""
-    cfg.scene.num_envs = args.trials
     cfg.seed = args.seed
-    if args.trials == 1:
+    if args.num_envs == 1:
         pose = {}
         if args.task.startswith("Recovery"):
             low, high = cfg.events.reset_base.params["pose_range"]["roll"]
@@ -51,13 +51,17 @@ def configure(args: argparse.Namespace, cfg) -> None:
 def main() -> None:
     """Score all checkpoints in one simulation, then render the selected trials after closing it."""
     parser = argparse.ArgumentParser(description=__doc__)
+    # The recorder always evaluates the registered play config with the Torch managers.
+    parser.set_defaults(
+        agent="z_rl_cfg_entry_point", mdp_backend="torch", train_env_cfg=False, motion_file=None, evaluate=True
+    )
     parser.add_argument("--task", required=True, choices=registered_tasks())
     parser.add_argument("--checkpoint", type=Path, nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--speed", type=float, help="Forward speed for Flat, Omni or OmniSmooth in m/s (default 0.12).")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
-        "--trials", type=int, default=1, help="Use multiple randomized Play resets and report each trial."
+        "--num_envs", "--trials", type=int, default=1, help="Use multiple randomized Play resets and report each trial."
     )
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--no-video", action="store_true")
@@ -66,7 +70,7 @@ def main() -> None:
     )
     add_launcher_args(parser)
     args, overrides = setup_preset_cli(parser)
-    if args.trials <= 0:
+    if args.num_envs <= 0:
         parser.error("Use a positive number of trials.")
     if args.course and (args.speed is not None or not args.task.startswith(("Velocity-Flat", "Velocity-Omni"))):
         parser.error("--course requires Flat, Omni or OmniSmooth without --speed.")
@@ -74,12 +78,13 @@ def main() -> None:
         parser.error("Only Flat, Omni and OmniSmooth accept --speed.")
     if args.speed is None:
         args.speed = 0.12
-    if args.task.startswith("Velocity") and args.trials > 1 and args.speed == 0:
+    if args.task.startswith("Velocity") and args.num_envs > 1 and args.speed == 0:
         parser.error("Randomized walking trials require a nonzero speed.")
     if len({p.stem for p in args.checkpoint}) != len(args.checkpoint):
         parser.error("Each checkpoint needs a distinct filename within an output directory.")
-    task = args.task + "-Play"
-    cfg, agent_cfg = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=overrides)
+    # LocoLab resolves args.task in place. Keep the training ID for metrics and video labels.
+    task = args.task
+    cfg, agent_cfg = resolve_play_config(args, overrides)
     configure(args, cfg)
     output = args.output.resolve()
     output.mkdir(exist_ok=True, parents=True)
@@ -87,7 +92,7 @@ def main() -> None:
     with launch_simulation(cfg, args):
         from z_rl.runners import OnPolicyRunner
 
-        env = wrap_z_rl_env(make_mdp_env(task, cfg, "torch"), clip_actions=agent_cfg.clip_actions)
+        env = wrap_z_rl_env(make_mdp_env(args.task, cfg, args.mdp_backend), clip_actions=agent_cfg.clip_actions)
         try:
             runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=env.device)
             course = command_course(env.num_envs, args.seed) if args.course else None
@@ -97,14 +102,14 @@ def main() -> None:
                 dst.mkdir(parents=True, exist_ok=True)
                 env.unwrapped.seed(args.seed)
                 traces = simulate(env, runner, ckpt.resolve(strict=True), steps, course)
-                trials = [evaluate_trace(args.task, t, args.speed, args.course) for t in traces]
+                trials = [evaluate_trace(task, t, args.speed, args.course) for t in traces]
                 i, result = save_trial_metrics(dst, trials)
                 trace = traces[i]
                 label = f"   /   trial {i + 1} of {len(trials)}" if len(trials) > 1 else ""
                 result.update(
                     checkpoint=str(ckpt),
                     checkpoint_sha256=hashlib.sha256(ckpt.read_bytes()).hexdigest(),
-                    task=args.task,
+                    task=task,
                     seed=args.seed,
                     iteration=runner.current_learning_iteration,
                 )
@@ -122,7 +127,7 @@ def main() -> None:
 
         model_path = robot_mjcf_path(cfg.scene.robot)
         for dst, trace, iteration, label in results:
-            render(trace, args.task, dst / "rollout.mp4", args.ffmpeg, iteration, model_path, label)
+            render(trace, task, dst / "rollout.mp4", args.ffmpeg, iteration, model_path, label)
 
 
 if __name__ == "__main__":

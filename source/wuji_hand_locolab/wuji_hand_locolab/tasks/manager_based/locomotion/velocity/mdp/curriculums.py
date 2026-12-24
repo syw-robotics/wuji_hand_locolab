@@ -49,11 +49,13 @@ def command_velocity_stages(
     }
 
 
+@resume_fields("curriculum.free_motion.params.steps")
 def reduce_free_motion(env: ManagerBasedRLEnv, env_ids: torch.Tensor, steps: int) -> float:
     """Blend the ``joint_pos`` action scales from ``HAND2_POSITION_SCALE`` to the configured ones.
 
     This eases a pretrained policy into a smaller range of motion. The blend is linear over ``steps`` control steps
-    and shared by all environments. The configured scales apply from the start if ``steps`` is not positive. Otherwise
+    and shared by all environments. On resume, LocoLab restores the duration and control step before the reset that
+    recomputes the scales. The configured scales apply from the start if ``steps`` is not positive. Otherwise
     the action must configure ``scale`` as a dictionary with an entry for every joint name.
 
     Returns:

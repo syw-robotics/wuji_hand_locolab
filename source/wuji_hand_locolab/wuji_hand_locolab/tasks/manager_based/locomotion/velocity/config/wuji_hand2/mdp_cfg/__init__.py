@@ -9,7 +9,7 @@
 
 from isaaclab.managers import SceneEntityCfg
 
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS, TIP_LINK_NAMES
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS, TIP_LINK_NAMES, TIP_SENSOR_NAMES
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
 from wuji_hand_locolab.utils.locomotion import FINGER_PAIRS
 
@@ -30,10 +30,10 @@ def pair_selectors(pair: str) -> tuple[SceneEntityCfg, SceneEntityCfg, SceneEnti
     """
     ids = FINGER_PAIRS[pair]
     legs = [f"r_{DIGITS[i]}" for i in ids]
-    foot_parts = [leg + suffix for leg in legs for suffix in ("_distal", "_tip_sensor_frame")]
+    foot_parts = [name for name in TIP_SENSOR_NAMES if name.startswith(tuple(legs))]
     feet = SceneEntityCfg("ground_contact", body_names=foot_parts, preserve_order=True)
     other = SceneEntityCfg("ground_contact", body_names="(?!(?:" + "|".join(foot_parts) + ")$)r_.*")
-    distal = SceneEntityCfg("robot", body_names=[leg + "_distal" for leg in legs], preserve_order=True)
+    distal = SceneEntityCfg("robot", body_names=[TIP_LINK_NAMES[i] for i in ids], preserve_order=True)
     arms = SceneEntityCfg(
         "robot",
         joint_names=[name for name in JOINT_NAMES if not name.startswith(tuple(legs))],

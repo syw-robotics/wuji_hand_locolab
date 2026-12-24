@@ -33,6 +33,8 @@ HAND2_POSITION_SCALE = {name: 0.25 * limit / kp for name, (kp, _, limit) in HAND
 
 DIGITS = ("thumb", "index_finger", "middle_finger", "ring_finger", "pinky")
 TIP_LINK_NAMES = [f"r_{digit}_distal" for digit in DIGITS]
+# The native hand has a separate sensor pad. WH120 merges the pad into its distal link.
+TIP_SENSOR_NAMES = [f"r_{digit}_{part}" for digit in DIGITS for part in ("distal", "tip_sensor_frame")]
 
 
 def hand2_right_cfg(

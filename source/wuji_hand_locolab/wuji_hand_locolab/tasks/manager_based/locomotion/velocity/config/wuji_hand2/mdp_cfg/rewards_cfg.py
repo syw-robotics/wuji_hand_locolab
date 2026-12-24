@@ -57,7 +57,7 @@ class RewardsCfg:
         func=mdp.track_planar_velocity, weight=2.0, params={"command_name": COMMAND, "std": 0.05}
     )
     track_yaw_rate = RewardTermCfg(
-        func=mdp.track_ang_vel_z_exp, weight=1.0, params={"command_name": COMMAND, "std": 0.15}
+        func=loco_mdp.track_ang_vel_z_exp, weight=1.0, params={"command_name": COMMAND, "std": 0.15}
     )
     stance_height = RewardTermCfg(
         func=mdp.stance_height, weight=0.5, params={"target_height": STANCE_HEIGHT, "std": 0.025}
@@ -95,18 +95,18 @@ class RewardsCfg:
         params={"sensor_cfg": TIP_CONTACT, "force_threshold": 1.5, "grace_steps": GRACE_STEPS},
     )
     pose = RewardTermCfg(func=mdp.posture, weight=0.2, params={"asset_cfg": FINGERS, "std": 0.35})
-    alive = RewardTermCfg(func=mdp.is_alive, weight=0.2)
-    dof_pos_limits = RewardTermCfg(func=mdp.joint_pos_limits, weight=-1.0, params={"asset_cfg": FINGERS})
-    action_rate_l2 = RewardTermCfg(func=mdp.action_rate_l2, weight=-0.1)
-    joint_vel_l2 = RewardTermCfg(func=mdp.joint_vel_l2, weight=-1.0e-4, params={"asset_cfg": FINGERS})
-    joint_torques_l2 = RewardTermCfg(func=mdp.joint_torques_l2, weight=-5.0e-4, params={"asset_cfg": FINGERS})
+    alive = RewardTermCfg(func=loco_mdp.is_alive, weight=0.2)
+    dof_pos_limits = RewardTermCfg(func=loco_mdp.joint_pos_limits, weight=-1.0, params={"asset_cfg": FINGERS})
+    action_rate_l2 = RewardTermCfg(func=loco_mdp.action_rate_l2, weight=-0.1)
+    joint_vel_l2 = RewardTermCfg(func=loco_mdp.joint_vel_l2, weight=-1.0e-4, params={"asset_cfg": FINGERS})
+    joint_torques_l2 = RewardTermCfg(func=loco_mdp.joint_torques_l2, weight=-5.0e-4, params={"asset_cfg": FINGERS})
     footsteps = RewardTermCfg(
         func=mdp.FingertipSteps,
         weight=0.0,
         params={"sensor_cfg": TIP_CONTACT, "min_time": 0.08, "min_lift": 0.005, "floor_speed": 0.18},
     )
-    rocking = RewardTermCfg(func=mdp.ang_vel_xy_l2, weight=0.0)
-    vertical = RewardTermCfg(func=mdp.lin_vel_z_l2, weight=0.0)
+    rocking = RewardTermCfg(func=loco_mdp.ang_vel_xy_l2, weight=0.0)
+    vertical = RewardTermCfg(func=loco_mdp.lin_vel_z_l2, weight=0.0)
     joint_jerk = RewardTermCfg(func=mdp.JointJerk, weight=0.0, params={"scale": 3000.0})
 
 

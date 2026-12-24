@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 import torch
 import warp as wp
 
+from isaaclab.envs.mdp import current_time_s
+
 from locolab.tasks.manager_based.locomotion.velocity.mdp.actions.delayed_actions import EncoderBiasJointPositionAction
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES
 
@@ -78,9 +80,9 @@ class StanceJointPositionAction(EncoderBiasJointPositionAction):
         residual = self._raw_actions * self._scale
         if self.cfg.settle_start_s >= 0.0:
             # Fade the roll target back toward stance through the same torque-limited PD drives.
-            t = self._env.episode_length_buf * self._env.step_dt
+            t = current_time_s(self._env)
             u = ((t - self.cfg.settle_start_s) / self.cfg.settle_duration_s).clamp(0.0, 1.0)
-            residual *= (1.0 - (1.0 - self.cfg.settle_residual) * u.square() * (3.0 - 2.0 * u))[:, None]
+            residual *= 1.0 - (1.0 - self.cfg.settle_residual) * u.square() * (3.0 - 2.0 * u)
         mapped = (residual + self._offset).clamp(self._limits[..., 0], self._limits[..., 1])
         if self.cfg.stand_alpha:
             command = self._env.command_manager.get_command("twist")

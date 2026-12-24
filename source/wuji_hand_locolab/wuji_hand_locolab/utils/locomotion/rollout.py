@@ -68,8 +68,15 @@ def simulate(
     unless one command is supplied per control step. Sample the state before each action, so the returned
     traces omit the reset pose of the next episode.
     """
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS, TIP_LINK_NAMES
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
+    from isaaclab.envs.mdp import root_pos_w
+    from isaaclab.managers import SceneEntityCfg
+
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS, TIP_SENSOR_NAMES
+    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import (
+        COMMAND,
+        FINGERS,
+        TIP_CONTACT,
+    )
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp import ground_loads, palm_on_ground
 
     runner.load(str(checkpoint), map_location=env.device)
@@ -81,40 +88,40 @@ def simulate(
     robot = raw.scene["robot"]
     data = robot.data
     pair = getattr(raw.cfg, "pair", None)
-    tips = raw.scene["ground_contact" if pair else "fingertip_contact"]
-    ids, names = robot.find_joints(JOINT_NAMES, preserve_order=True)
-    if pair:
-        from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.biped import other_load
-
-        names_by_digit = [f"r_{d}_{part}" for d in DIGITS for part in ("distal", "tip_sensor_frame")]
-        tip_ids, _ = tips.find_sensors(names_by_digit, preserve_order=True)
-        palm_ids, _ = tips.find_sensors(["r_mount", "r_wrist"])
-        other = raw.termination_manager.get_term_cfg("nonfoot").params["sensor_cfg"]
-    else:
-        tip_ids, _ = tips.find_sensors(TIP_LINK_NAMES, preserve_order=True)
-    if names != JOINT_NAMES or robot.is_fixed_base:
-        raise RuntimeError("Expected the floating hand in SDK joint order.")
+    if robot.is_fixed_base:
+        raise RuntimeError("Expected the floating hand.")
     site_names = raw.scene["sites"].data.target_frame_names
     if list(site_names) != [f"r_{digit}_tip" for digit in DIGITS]:
         raise RuntimeError(f"Unexpected site order {site_names}")
-    # Resolve the index tensors once, outside the control loop.
-    ids = torch.as_tensor(ids, device=env.device)
-    tip_ids = torch.as_tensor(tip_ids, device=env.device)
+
+    # Resolve fresh selectors once per scene. Full ordered selections can stay as slices.
+    joints = FINGERS.copy()
+    tips = TIP_CONTACT.copy()
     if pair:
-        palm_ids = torch.as_tensor(palm_ids, device=env.device)
+        from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.biped import other_load
+
+        tips = SceneEntityCfg("ground_contact", body_names=TIP_SENSOR_NAMES, preserve_order=True)
+        palm_links = SceneEntityCfg("ground_contact", body_names=["r_mount", "r_wrist"])
+        palm_links.resolve(raw.scene)
+        palm_links.finalize(env.device)
+        other = raw.termination_manager.get_term_cfg("nonfoot").params["sensor_cfg"]
+    for selector in (joints, tips):
+        selector.resolve(raw.scene)
+        selector.finalize(env.device)
+    contact = raw.scene[tips.name]
     command_manager = getattr(raw, "command_manager", None)
     twist = (
-        command_manager.get_command("twist") if command_manager and "twist" in command_manager.active_terms else None
+        command_manager.get_command(COMMAND) if command_manager and COMMAND in command_manager.active_terms else None
     )
     if course is not None:
-        # The last three actor channels are the joystick command. Never write poses or velocities.
-        if (
-            twist is None
-            or obs["policy"].shape[1] != 69
-            or course.shape not in ((4, env.num_envs, 3), (steps, env.num_envs, 3))
-        ):
+        if twist is None or pair or course.shape not in ((4, env.num_envs, 3), (steps, env.num_envs, 3)):
             raise ValueError("The command course requires a flat hand velocity policy.")
-        torch.testing.assert_close(obs["policy"][:, -3:], twist)
+        # Use the manager's layout so a change in term order cannot overwrite joint or IMU channels.
+        command_ids = raw.observation_manager.group_obs_term_layout["policy"]["command"]
+        if command_ids.shape != (1, 3):
+            raise ValueError("A command course requires one three-axis velocity observation without history.")
+        command_ids = command_ids[0].to(env.device)
+        torch.testing.assert_close(obs["policy"].index_select(1, command_ids), twist)
         targets = torch.as_tensor(course, device=env.device)
         block_steps = 1 if len(course) == steps else round(5.0 / raw.step_dt)
         if len(course) * block_steps < steps:
@@ -126,18 +133,18 @@ def simulate(
     for step in range(steps):
         if course is not None:
             twist.copy_(targets[step // block_steps])
-            obs["policy"][:, -3:].copy_(twist)
+            obs["policy"].index_copy_(1, command_ids, twist)
         action = policy(obs)
-        matrix = tips.data.force_matrix_w.torch
-        loads = ground_loads(matrix[:, tip_ids]).reshape(env.num_envs, 5, -1).sum(dim=-1)
+        matrix = contact.data.force_matrix_w.torch
+        loads = ground_loads(matrix[:, tips.body_ids]).reshape(env.num_envs, 5, -1).sum(dim=-1)
         if pair:
-            palm = matrix[:, palm_ids].norm(dim=-1).sum(dim=(1, 2)) > TIP_CONTACT_N
+            palm = matrix[:, palm_links.body_ids].norm(dim=-1).sum(dim=(1, 2)) > TIP_CONTACT_N
         else:
             palm = palm_on_ground(raw)
         fields = {
-            "position": data.root_link_pos_w.torch - raw.scene.env_origins,
+            "position": root_pos_w(raw),
             "xyzw": data.root_link_quat_w.torch,
-            "joints": data.joint_pos.torch[:, ids],
+            "joints": data.joint_pos.torch[:, joints.joint_ids],
             "gravity": data.projected_gravity_b.torch,
             "linear": data.root_link_lin_vel_b.torch,
             "angular": data.root_link_ang_vel_b.torch,

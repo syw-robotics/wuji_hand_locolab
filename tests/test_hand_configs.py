@@ -59,6 +59,8 @@ def test_native_zrl_registration(task, suffix):
     assert type(env).__name__.startswith("WujiHand2")
     assert isinstance(runner, ZRlOnPolicyRunnerCfg)
     assert not runner.resume
+    assert env.terminations.time_out.func is loco_mdp.time_out
+    assert env.rewards.action_rate_l2.func is loco_mdp.action_rate_l2
     assert runner.algorithm.optimizer == "adam"
     assert not runner.algorithm.symmetry_augmentation
     assert runner.num_steps_per_env % runner.algorithm.num_mini_batches == 0

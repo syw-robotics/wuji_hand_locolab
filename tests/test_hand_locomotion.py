@@ -79,7 +79,7 @@ def test_palm_tracking_distinguishes_link_from_center_of_mass():
     yaw = cfg.rewards.track_yaw_rate
     torch.testing.assert_close(planar.func(env, **planar.params), torch.ones(1))
     assert mdp.track_lin_vel_xy_exp(env, **planar.params).item() < 0.1
-    assert yaw.func is mdp.track_ang_vel_z_exp
+    torch.testing.assert_close(yaw.func(env, **yaw.params), mdp.track_ang_vel_z_exp(env, **yaw.params))
     torch.testing.assert_close(yaw.func(env, **yaw.params), torch.ones(1))
 
 
@@ -280,8 +280,8 @@ def test_ground_tracking_wraps_yaw_and_ignores_resets():
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.rewards import GroundTwistTracking
 
     xy = torch.zeros(2, 3)
-    quat = torch.zeros(2, 4)
-    robot = SimpleNamespace(root_link_pos_w=SimpleNamespace(torch=xy), root_link_quat_w=SimpleNamespace(torch=quat))
+    heading = torch.zeros(2)
+    robot = SimpleNamespace(root_link_pos_w=SimpleNamespace(torch=xy), heading_w=SimpleNamespace(torch=heading))
     velocity = torch.tensor([[0.1, 0.0, 0.2], [0.0, 0.1, 0.0]])
     env = SimpleNamespace(
         scene={"robot": SimpleNamespace(data=robot)},
@@ -293,8 +293,7 @@ def test_ground_tracking_wraps_yaw_and_ignores_resets():
     reward = GroundTwistTracking(RewardTermCfg(func=GroundTwistTracking, weight=1.0), env)
 
     def measure(yaw):
-        angle = torch.tensor([yaw, 0.0]) / 2
-        quat[:, 2], quat[:, 3] = angle.sin(), angle.cos()
+        heading[0] = yaw
         return reward(env, "twist", 0.03, 0.06, 0.5)
 
     target = torch.full((2,), 2.0)
@@ -458,6 +457,37 @@ def test_curl_curriculum_keeps_support_drives_and_deploys_final_scale():
         expected = torch.lerp(initial, final, min(1.0, step / 100))
         torch.testing.assert_close(action._scale, expected.expand(2, -1))
         torch.testing.assert_close(action._scale[0, 4:12], initial[4:12])
+
+
+@pytest.mark.parametrize("pair", ["IM", "MR"])
+def test_curl_resumes_at_the_saved_step_before_the_first_action(pair):
+    from locolab.utils.curriculum import curriculum_state, restore_curriculum, resume_field_paths
+
+    task = f"Velocity-Biped-{pair}-Curl-WujiHand2"
+    cfg, _ = resolve_task_config(
+        task, "z_rl_cfg_entry_point", overrides=["env.curriculum.free_motion.params.steps=100"]
+    )
+    term = cfg.curriculum.free_motion
+    action = SimpleNamespace(cfg=cfg.actions.joint_pos, _scale=torch.zeros(2, 20))
+    env = SimpleNamespace(
+        common_step_counter=40,
+        curriculum_manager=SimpleNamespace(active_terms=["free_motion"], cfg=cfg.curriculum),
+        event_manager=SimpleNamespace(active_terms={}),
+        action_manager=SimpleNamespace(get_term=lambda name: action),
+        reset=lambda: term.func(env, torch.arange(2), **term.params),
+    )
+    assert env.reset() == 0.4
+    expected = action._scale.clone()
+    paths = resume_field_paths(env)
+    state = curriculum_state(env, paths)
+    env.common_step_counter = 0
+    term.params["steps"] = 0
+    action._scale.zero_()
+    restore_curriculum(env, paths, state, "torch")
+    assert env.common_step_counter == 40 and term.params["steps"] == 100
+    torch.testing.assert_close(action._scale, expected)
+    term.resume = False
+    assert not resume_field_paths(env)
 
 
 def test_settling_after_a_roll_is_per_environment_and_preserves_the_drives():

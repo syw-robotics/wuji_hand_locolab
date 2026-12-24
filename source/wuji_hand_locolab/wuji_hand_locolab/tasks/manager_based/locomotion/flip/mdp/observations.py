@@ -11,13 +11,15 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from isaaclab.envs.mdp import current_time_s
+
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
 
 
 def episode_time(env: ManagerBasedRLEnv) -> torch.Tensor:
     """Time since the last reset [s]."""
-    return env.episode_length_buf * env.step_dt
+    return current_time_s(env).squeeze(-1)
 
 
 def phase_features(time: torch.Tensor) -> torch.Tensor:

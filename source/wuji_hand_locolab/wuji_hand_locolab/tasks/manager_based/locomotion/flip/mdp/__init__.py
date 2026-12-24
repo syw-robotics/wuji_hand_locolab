@@ -4,7 +4,5 @@
 
 """Phase observations and reward terms for the forward and side rolls and for self-righting."""
 
-from isaaclab.envs.mdp import *  # noqa: F401, F403
-
 from .observations import episode_phase
 from .rewards import *  # noqa: F401, F403

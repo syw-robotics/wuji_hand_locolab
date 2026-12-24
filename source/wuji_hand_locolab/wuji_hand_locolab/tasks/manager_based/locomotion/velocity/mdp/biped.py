@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import torch
 
+from isaaclab.envs.mdp import current_time_s
 from isaaclab.managers import SceneEntityCfg
 
 from locolab.tasks.manager_based.locomotion.velocity.mdp.observations import gait_phase
@@ -36,7 +37,7 @@ def _walking(env, command_name: str) -> torch.Tensor:
 
 
 def _feet_phase(env, period: float) -> torch.Tensor:
-    phase = (env.episode_length_buf * env.step_dt / period) % 1.0
+    phase = (current_time_s(env).squeeze(-1) / period) % 1.0
     return torch.stack((phase, (phase + 0.5) % 1.0), dim=-1)
 
 
