@@ -110,6 +110,7 @@ def render(
     import mujoco
 
     from locolab.utils.viewer.assets import load_mjcf_model
+    from locolab.utils.viewer.utils import xyzw_to_wxyz
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
 
@@ -150,6 +151,7 @@ def render(
     model.stat.extent = max(1.2, float(np.linalg.norm(np.ptp(xy, axis=0))) + 0.6)
     data = mujoco.MjData(model)
     joints = [int(model.joint(name).qposadr[0]) for name in JOINT_NAMES]
+    quaternions = xyzw_to_wxyz(trace["xyzw"])
     sites = [model.site(f"r_{digit}_tip").id for digit in DIGITS]
     camera = mujoco.MjvCamera()
     mujoco.mjv_defaultCamera(camera)
@@ -230,7 +232,7 @@ def render(
     ):
         for i in range(frames):
             data.qpos[:3] = trace["position"][i]
-            data.qpos[3:7] = trace["xyzw"][i, [3, 0, 1, 2]]
+            data.qpos[3:7] = quaternions[i]
             data.qpos[joints] = trace["joints"][i]
             mujoco.mj_forward(model, data)
             if i:

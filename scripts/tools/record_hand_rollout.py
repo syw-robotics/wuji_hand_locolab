@@ -85,6 +85,7 @@ def main() -> None:
     # LocoLab resolves args.task in place. Keep the training ID for metrics and video labels.
     task = args.task
     cfg, agent_cfg = resolve_play_config(args, overrides)
+    cfg.restore_checkpoint(args.checkpoint, overrides, for_play=True)
     configure(args, cfg)
     output = args.output.resolve()
     output.mkdir(exist_ok=True, parents=True)

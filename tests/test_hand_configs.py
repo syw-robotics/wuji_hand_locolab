@@ -159,3 +159,85 @@ def test_omni_uses_full_ranges_without_overwriting_the_flat_curriculum():
         assert cfg.commands.twist.ranges.lin_vel_x[1] == speed
         assert cfg.commands.twist.rel_standing_envs == 0.15
         assert (cfg.curriculum is not None) == scheduled
+
+
+def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path):
+    from isaaclab.utils.io import dump_yaml
+
+    task = "Velocity-OmniSmooth-WujiHand2"
+    cfg, _ = resolve_task_config(task + "-Play", "z_rl_cfg_entry_point", overrides=[])
+    checkpoint = tmp_path / "model.pt"
+    saved = {
+        "actions": {"joint_pos": {"alpha": 0.73, "digit_scale": (1.0, 0.5, 0.8, 1.1, 1.2)}},
+        "observations": {"policy": {"base_ang_vel": {"delay_min_lag": 1, "delay_max_lag": 1}}},
+        "scene": {"num_envs": 4096},
+    }
+    dump_yaml(str(tmp_path / "params/env.yaml"), saved)
+    previous = cfg.actions.joint_pos.alpha
+    cfg.restore_checkpoint(checkpoint, [])
+    assert cfg.actions.joint_pos.alpha == previous
+    cfg.restore_checkpoint(checkpoint, ["env.actions.joint_pos.alpha=0.2"], for_play=True)
+    assert cfg.actions.joint_pos.alpha == previous
+    assert cfg.actions.joint_pos.digit_scale == (1.0, 0.5, 0.8, 1.1, 1.2)
+    assert cfg.observations.policy.base_ang_vel.delay_min_lag == cfg.observations.policy.base_ang_vel.delay_max_lag == 1
+    assert cfg.scene.num_envs == 1 and not cfg.observations.policy.enable_corruption
+    cfg.restore_checkpoint(checkpoint, [], for_play=True)
+    assert cfg.actions.joint_pos.alpha == 0.73
+
+
+def test_cannot_mix_checkpoints_with_different_action_settings(tmp_path):
+    from isaaclab.utils.io import dump_yaml
+
+    cfg, _ = resolve_task_config("Velocity-Flat-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
+    checkpoints = [tmp_path / run / "model.pt" for run in ("first", "second")]
+    for checkpoint, alpha in zip(checkpoints, (0.1, 0.2), strict=True):
+        dump_yaml(str(checkpoint.parent / "params/env.yaml"), {"actions": {"joint_pos": {"alpha": alpha}}})
+    with pytest.raises(ValueError, match="actions.joint_pos.alpha"):
+        cfg.restore_checkpoint(checkpoints, [], for_play=True)
+    cfg.restore_checkpoint(checkpoints, ["env.actions.joint_pos.alpha=0.5"], for_play=True)
+    assert cfg.actions.joint_pos.alpha == 0.5
+
+
+def test_biped_play_restores_the_clock_for_the_matching_pair(tmp_path):
+    from isaaclab.utils.io import dump_yaml
+
+    cfg, _ = resolve_task_config("Velocity-Biped-MR-Curl-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
+    checkpoint = tmp_path / "model.pt"
+    cfg.restore_checkpoint(checkpoint, [], for_play=True)
+    clock = {"params": {"period": 0.28}}
+    saved = {
+        "pair": "MR",
+        "observations": {"policy": {"phase": clock}, "critic": {"phase": clock}},
+        "rewards": {"gait": clock, "clearance": clock},
+    }
+    dump_yaml(str(tmp_path / "params/env.yaml"), saved)
+    cfg.restore_checkpoint(checkpoint, [], for_play=True)
+    assert cfg.observations.policy.phase.params["period"] == cfg.observations.critic.phase.params["period"] == 0.28
+    assert cfg.rewards.gait.params["period"] == cfg.rewards.clearance.params["period"] == 0.28
+    assert cfg.curriculum is None
+    dump_yaml(str(tmp_path / "params/env.yaml"), dict(saved, pair="IM"))
+    with pytest.raises(ValueError, match="walking pair"):
+        cfg.restore_checkpoint(checkpoint, [], for_play=True)
+
+
+@pytest.mark.parametrize(
+    "task",
+    ["Reorient-Cube", "Velocity-OmniSmooth", "Velocity-Biped-MR", "Flip-Forward", "Recovery-Side"],
+)
+def test_play_exports_only_the_cube_with_the_reorientation_adapter(task, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import locolab.utils.deployment as native
+    from wuji_hand_locolab.utils.deployment import export_reorient_deployment, reorient
+
+    actor, cube = Mock(), Mock()
+    monkeypatch.setattr(native, "export_deployment", actor)
+    monkeypatch.setattr(reorient, "export_reorient_deployment", cube)
+    cfg, _ = resolve_task_config(f"{task}-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
+    env = SimpleNamespace(cfg=cfg)
+    path = tmp_path / "policy.onnx"
+    export_reorient_deployment(env, path, 1.0)
+    selected, unused = (cube, actor) if task == "Reorient-Cube" else (actor, cube)
+    selected.assert_called_once_with(env, path, 1.0)
+    unused.assert_not_called()

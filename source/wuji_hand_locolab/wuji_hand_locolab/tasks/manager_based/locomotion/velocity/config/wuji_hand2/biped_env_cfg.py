@@ -111,6 +111,14 @@ class WujiHand2BipedEnvCfg(HandBaseEnvCfg):
         self.rewards.landing.params = {"sensor_cfg": feet.copy()}
         self.terminations.nonfoot.params["sensor_cfg"] = other
 
+    def _playback_fields(self):
+        """Keep the actor, critic and both gait rewards on the clock used in training."""
+        yield from super()._playback_fields()
+        yield "observations.policy.phase.params", self.observations.policy.phase.params, ("period",)
+        yield "observations.critic.phase.params", self.observations.critic.phase.params, ("period",)
+        yield "rewards.gait.params", self.rewards.gait.params, ("period",)
+        yield "rewards.clearance.params", self.rewards.clearance.params, ("period",)
+
     def configure_play(self) -> None:
         """Drop the curriculum as well, so curled variants play with their final action scales."""
         super().configure_play()

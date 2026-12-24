@@ -4,11 +4,14 @@
 
 """Scene, timing and play settings shared by the Wuji Hand 2 locomotion tasks."""
 
+from pathlib import Path
+
 import isaaclab.sim as sim_utils
 from isaaclab.assets import AssetBaseCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.utils import configclass
+from isaaclab.utils.io import load_yaml
 from isaaclab.visualizers import VisualizerCfg
 
 from locolab.utils.scene import white_sky_light_cfg
@@ -55,3 +58,65 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
         """Run one environment with noise-free policy observations. Subclasses add their own play settings."""
         self.scene.num_envs = 1
         self.observations.policy.enable_corruption = False
+
+    def _playback_fields(self):
+        """Yield the saved fields that affect the policy's inputs and actuator targets."""
+        yield (
+            "actions.joint_pos",
+            vars(self.actions.joint_pos),
+            (
+                "scale",
+                "offset",
+                "use_default_offset",
+                "alpha",
+                "digit_scale",
+                "stand_alpha",
+                "stand_offset",
+                "no_load_speed",
+                "settle_start_s",
+                "settle_duration_s",
+                "settle_residual",
+            ),
+        )
+        for name in ("projected_gravity", "base_ang_vel"):
+            term = getattr(self.observations.policy, name)
+            yield f"observations.policy.{name}", vars(term), ("delay_min_lag", "delay_max_lag")
+
+    def restore_checkpoint(
+        self, checkpoint: str | Path | list[Path], hydra_args: list[str], *, for_play: bool = False
+    ) -> None:
+        """Restore policy settings for playback, keeping CLI overrides and the task's play events.
+
+        Training may resume with a different control schedule. Standalone checkpoints without a Z-RL
+        configuration use the task defaults. A batch recorded in one simulation must share its settings.
+        """
+        if not for_play:
+            return
+        checkpoints = checkpoint if isinstance(checkpoint, list) else [checkpoint]
+        paths = dict.fromkeys(Path(item).parent / "params" / "env.yaml" for item in checkpoints)
+        configs = []
+        for path in paths:
+            saved = load_yaml(str(path)) if path.is_file() else {}
+            if saved.get("pair") != getattr(self, "pair", None) and "pair" in saved:
+                raise ValueError(f"{path} uses a different walking pair. Select the matching task.")
+            configs.append(saved)
+        if not any(configs):
+            return
+        overrides = {arg.lstrip("+").partition("=")[0] for arg in hydra_args}
+        changes = []
+        for section, target, fields in self._playback_fields():
+            sources = configs
+            for key in section.split("."):
+                sources = [source.get(key) or {} for source in sources]
+            for field in fields:
+                if field not in target:
+                    continue
+                name = f"env.{section}.{field}"
+                if any(key == name or key.startswith(name + ".") or name.startswith(key + ".") for key in overrides):
+                    continue
+                values = [source.get(field, target[field]) for source in sources]
+                if any(value != values[0] for value in values[1:]):
+                    raise ValueError(f"Checkpoints disagree on {name}. Record them separately or override that field.")
+                changes.append((target, field, values[0]))
+        for target, field, value in changes:
+            target[field] = value

@@ -56,13 +56,17 @@ python scripts/z_rl/train.py --task "$task" --physics newton_mjwarp --num_envs 4
 python scripts/z_rl/play.py --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
-Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Match the task and its training overrides, including joint offsets, digit scales, action filtering, motor speed limits and the standing pose. The gallery shows policies trained with task-specific settings. Locomotion checkpoints are not bundled.
+Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Use the task ID from training. The gallery shows policies trained with task-specific settings. Locomotion checkpoints are not bundled.
+
+Keep the run's `params/env.yaml` alongside the checkpoint. Both `play.py` and the rollout tool use LocoLab's `restore_checkpoint` hook to recover joint scales and offsets, action filtering, motor speed limits, standing and landing settings, IMU delays and the two-finger gait period. Explicit Hydra overrides take precedence. When the file is missing, supply the training overrides on the command line. The play scene retains its own reset events, commands and noise settings.
+
+Add `--export_onnx` to the play command to write the normalized actor to `exported/policy.onnx` beside the checkpoint. For locomotion, keep the control settings with the actor. The cube task has its own wuji-mjlab deployment format.
 
 ### Control timing
 
 The simulator steps at 200 Hz. Each policy action lasts four physics steps, or 20 ms. The five-finger velocity policy reads 69 values and produces 20 joint commands in SDK order.
 
-To reproduce the inertial delay used in the five-finger previews, append these four Hydra overrides to the training and playback commands. They delay projected gravity and angular velocity by one control step. Joint feedback and velocity commands stay current.
+To reproduce the inertial delay used in the five-finger previews, append these four Hydra overrides to the training command. Include them at playback when using a standalone checkpoint. They delay projected gravity and angular velocity by one control step. Joint feedback and velocity commands stay current.
 
 ```bash
 env.observations.policy.projected_gravity.delay_min_lag=1 \
@@ -73,7 +77,7 @@ env.observations.policy.base_ang_vel.delay_max_lag=1
 
 ## Record a rollout
 
-The [rollout tool](../scripts/tools/record_hand_rollout.py) uses the registered play environment. Scoring requires NumPy and SciPy. Install OpenCV and FFmpeg and select a MuJoCo rendering backend for video, or use `--no-video` for metrics only. Set `CHECKPOINT` to a trained OmniSmooth checkpoint and pass its matching overrides.
+The [rollout tool](../scripts/tools/record_hand_rollout.py) uses the registered play environment. Scoring requires NumPy and SciPy. Install OpenCV and FFmpeg and select a MuJoCo rendering backend for video, or use `--no-video` for metrics only. Set `CHECKPOINT` to a trained OmniSmooth checkpoint.
 
 ```bash
 task=Velocity-OmniSmooth-WujiHand2
@@ -83,7 +87,7 @@ python scripts/tools/record_hand_rollout.py --task "$task" --checkpoint "$CHECKP
 
 A single trial uses a fixed reset. The tool writes `rollout.mp4`, `trace.npz` and `metrics.json` under the output directory in a folder named after the checkpoint. The video replays recorded poses and checks fingertip locations against the simulation.
 
-For a batch, add `--trials 256 --no-video`. The tool retains randomized resets and writes every trial's scores to `trials.json`. The saved trace represents the first passing trial or the first trial if none pass.
+For a batch, add `--num_envs 256 --no-video` (`--trials` is an alias for `--num_envs`). Checkpoints recorded together share one simulation and must use matching control settings. The tool retains randomized resets and writes every trial's scores to `trials.json`. The saved trace represents the first passing trial or the first trial if none pass.
 
 Use `--course` with Flat, Omni or OmniSmooth for four consecutive five-second commands. In a single trial, seed 24 sets the second command to zero. For a fixed forward speed, replace `--course` with `--speed 0.12`. Omit both flags for the other tasks.
 
@@ -99,7 +103,7 @@ The five-finger support reward is opt-in through `env.rewards.five_finger_suppor
 
 ## Implementation
 
-[Velocity configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/velocity/config/wuji_hand2) and [roll and recovery configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/flip/config/wuji_hand2) bind each environment to its Z-RL runner. Flat walking uses LocoLab's curriculum checkpoint support to restore the command ranges and control step.
+[Velocity configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/velocity/config/wuji_hand2) and [roll and recovery configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/flip/config/wuji_hand2) bind each environment to its Z-RL runner. Flat walking uses LocoLab's curriculum checkpoint support to restore the command ranges and control step. Curl tasks restore the duration and step of the transition to smaller action ranges on the three free fingers. For a new training stage, set `env.curriculum.free_motion.resume=false` to start a fresh transition. Play uses the final scales.
 
 ## Assets
 
@@ -111,7 +115,7 @@ The [Hand2 models](../source/wuji_hand_locolab/wuji_hand_locolab/assets/robots/w
 | Upright walking | `xml/right_floating.xml` | Free mount, native Hand2 drives |
 | Cube reorientation | `xml/right_reorient.xml` | Fixed mount, native Hand2 drives |
 
-On first use, LocoLab's [assetx exporter](https://github.com/syw-robotics/LocoLab/blob/dev-lab3.0/source/locolab/locolab/utils/urdf/README.md) converts the selected MJCF to USD. It needs a writable asset directory and `uv` on `PATH`. The first run may download converter dependencies.
+On first use, LocoLab's [assetx exporter](https://github.com/syw-robotics/LocoLab/blob/dev-lab3.0/source/locolab/locolab/utils/urdf/README.md) converts the selected MJCF to USD. It needs a writable asset directory and `uv` on `PATH`. The first run may download converter dependencies. Processes sharing an asset directory take a per-model file lock while LocoLab checks or builds the bundle.
 
 Simulation loads the USD from the generated bundle. Fingertip sensors and the rollout viewer read the matching `model.xml` through `robot_mjcf_path`. Edit the source MJCF and meshes and leave the generated `.locolab_usd_cache/` directory out of version control.
 
