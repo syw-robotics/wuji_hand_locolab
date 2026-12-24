@@ -117,6 +117,10 @@ Simulation loads the USD from the generated bundle. Fingertip sensors and the ro
 
 Run `python -m pytest -q tests` in the installed environment to check task registration, assets, observation and action conventions, and rollout scoring.
 
+### Mount and IMU frames
+
+The WH120 policies observe gravity and angular velocity in the `r_mount` frame of `right_free.xml`. Its axes differ from those of the native Hand2 mount by about 96.21°. The two frames share an origin. The native `right.xml` defines `r_wrist_imu_frame` relative to `r_wrist`. The WH120 model omits that marker. For hardware deployment, express the IMU measurements in the selected policy's mount frame and verify the transform against the physical sensor.
+
 ## Attribution
 
 Hand locomotion and ground rolls adapt [MIT-licensed code](../source/wuji_hand_locolab/licenses/wuji-isaaclab-exp/LICENSE) from wuji-isaaclab-exp. The two-finger poses and timing draw on [Project SuperDex](../source/wuji_hand_locolab/licenses/project-superdex/ADAPTATION) under [Apache-2.0](../source/wuji_hand_locolab/licenses/project-superdex/LICENSE). See the [notice](../source/wuji_hand_locolab/licenses/project-superdex/NOTICE).

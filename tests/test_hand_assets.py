@@ -6,7 +6,10 @@
 from pathlib import Path
 from xml.etree import ElementTree
 
+import mujoco
+import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 from isaaclab_tasks.utils.hydra import resolve_task_config
 
@@ -14,7 +17,7 @@ import locolab.tasks  # noqa: F401
 from locolab.utils.viewer.assets import robot_mjcf_path
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS, HAND2_XML_DIR, TIP_LINK_NAMES
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import FREE_XML
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import FREE_XML, WUJI_HAND2_FREE_CFG
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import FREE_HAND_ACTUATORS, STANCE_JOINT_POS
 
 
@@ -95,3 +98,29 @@ def test_viewer_uses_separate_fixed_and_floating_native_bundles():
     assert ElementTree.canonicalize(ElementTree.tostring(fixed.getroot()), strip_text=True) == ElementTree.canonicalize(
         ElementTree.tostring(floating.getroot()), strip_text=True
     )
+
+
+def test_wh120_mount_relative_to_the_native_hand():
+    """Keep the WH120 observation axes and check geometry against the unmodified SDK hand."""
+    native = mujoco.MjModel.from_xml_path(str(HAND2_XML_DIR / "right.xml"))
+    free = mujoco.MjModel.from_xml_path(str(robot_mjcf_path(WUJI_HAND2_FREE_CFG)))
+    wrist = native.body("r_wrist")
+    free_wrist = free.body("r_wrist")
+    # MJCF quaternions are scalar-first. Both rotations map out of the shared wrist frame.
+    native_to_free = (
+        Rotation.from_quat(free_wrist.quat, scalar_first=True) * Rotation.from_quat(wrist.quat, scalar_first=True).inv()
+    )
+    expected = Rotation.from_quat([0.667749, -0.340657, -0.350640, 0.561351], scalar_first=True)
+    assert (expected.inv() * native_to_free).magnitude() < 5e-6
+    np.testing.assert_allclose(native_to_free.apply(wrist.pos), free_wrist.pos, atol=1e-7)
+
+    # WH120 merges each sensor pad into the distal link. Subtree masses still agree.
+    for index in range(1, free.nbody):
+        body = free.body(index)
+        np.testing.assert_allclose(body.subtreemass, native.body(body.name).subtreemass, atol=1e-8)
+    for name in JOINT_NAMES:
+        np.testing.assert_allclose(free.joint(name).axis, native.joint(name).axis, atol=1e-7)
+        np.testing.assert_allclose(free.joint(name).range, native.joint(name).range, atol=1e-7)
+    for digit in DIGITS:
+        tip = f"r_{digit}_tip"
+        np.testing.assert_allclose(free.site(tip).pos, native.site(tip).pos, atol=1e-7)
