@@ -6,7 +6,7 @@
 
 from isaaclab.actuators import ImplicitActuatorCfg
 
-from .hand2 import HAND2_JOINT_SDK_NAMES
+from .hand2_common import HAND2_JOINT_SDK_NAMES
 
 # WH120 drive parameters and stance angles in SDK order.
 # fmt: off
@@ -41,6 +41,7 @@ JOINT_NAMES = HAND2_JOINT_SDK_NAMES
 
 NO_LOAD_SPEED = {name: drive[5] for name, drive in _FREE_DRIVE.items()}
 
+STANCE_HEIGHT = 0.132
 STANCE_JOINT_POS = {name: drive[6] for name, drive in _FREE_DRIVE.items()}
 
 FREE_HAND_ACTUATORS = {

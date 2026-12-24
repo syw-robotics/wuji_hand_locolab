@@ -11,7 +11,7 @@ from isaaclab.managers import RewardTermCfg
 from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp as mdp
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import STANCE_HEIGHT
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import STANCE_HEIGHT
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import FINGERS
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.rewards import stance_height
 

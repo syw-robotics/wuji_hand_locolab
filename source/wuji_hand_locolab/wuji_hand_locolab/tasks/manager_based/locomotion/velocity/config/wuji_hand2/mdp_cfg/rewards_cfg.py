@@ -10,7 +10,7 @@ from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
 from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import STANCE_HEIGHT
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import STANCE_HEIGHT
 
 from . import COMMAND, FINGERS, GAIT_PERIOD, MAX_SWING_TIPS, STANCE_RATIO, TIP_CONTACT, TIP_LINKS
 

@@ -68,8 +68,8 @@ def simulate(
     unless one command is supplied per control step. Sample the state before each action, so the returned
     traces omit the reset pose of the next episode.
     """
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import DIGITS, TIP_LINK_NAMES
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS, TIP_LINK_NAMES
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp import ground_loads, palm_on_ground
 
     runner.load(str(checkpoint), map_location=env.device)

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from xml.etree import ElementTree
 
 import cv2
 import numpy as np
@@ -110,34 +109,40 @@ def render(
     """Render the recorded poses at the control rate and verify fingertip positions against the trace."""
     import mujoco
 
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import DIGITS
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
+    from locolab.utils.viewer.assets import load_mjcf_model
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import DIGITS
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
 
     width, height = 1280, 720
     biped = task.startswith("Velocity-Biped")
-    xml = ElementTree.parse(model_path).getroot()
-    compiler = xml.find("compiler")
-    compiler.set("meshdir", str((model_path.parent / compiler.get("meshdir", "")).resolve()))
-    visual = ElementTree.SubElement(xml, "visual")
-    ElementTree.SubElement(visual, "global", offwidth=str(width), offheight=str(height), fovy="36")
-    ElementTree.SubElement(visual, "quality", shadowsize="2048", offsamples="4")
-    asset = xml.find("asset")
-    ElementTree.SubElement(
-        asset,
-        "texture",
-        name="grid",
-        type="2d",
-        builtin="checker",
-        rgb1=".48 .58 .66" if biped else ".2 .26 .33",
-        rgb2=".62 .71 .77" if biped else ".26 .32 .39",
-        width="512",
-        height="512",
-    )
-    ElementTree.SubElement(asset, "material", name="floor", texture="grid", texuniform="true", texrepeat="5 5")
-    world = xml.find("worldbody")
-    ElementTree.SubElement(world, "geom", type="plane", size="0 0 .1", material="floor")
-    ElementTree.SubElement(world, "light", pos=".5 -.5 1.4", dir="-.3 .3 -1", type="directional", diffuse=".68 .68 .68")
-    model = mujoco.MjModel.from_xml_string(ElementTree.tostring(xml, encoding="unicode"))
+
+    def configure(spec: mujoco.MjSpec) -> None:
+        """Add the offscreen camera settings, floor and lighting to the viewer model."""
+        spec.visual.global_.offwidth = width
+        spec.visual.global_.offheight = height
+        spec.visual.global_.fovy = 36
+        spec.visual.quality.shadowsize = 2048
+        spec.visual.quality.offsamples = 4
+        spec.add_texture(
+            name="grid",
+            type=mujoco.mjtTexture.mjTEXTURE_2D,
+            builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER,
+            rgb1=(0.48, 0.58, 0.66) if biped else (0.2, 0.26, 0.33),
+            rgb2=(0.62, 0.71, 0.77) if biped else (0.26, 0.32, 0.39),
+            width=512,
+            height=512,
+        )
+        floor = spec.add_material(name="floor", texuniform=True, texrepeat=(5, 5))
+        floor.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "grid"
+        spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=(0, 0, 0.1), material="floor")
+        spec.worldbody.add_light(
+            pos=(0.5, -0.5, 1.4),
+            dir=(-0.3, 0.3, -1),
+            type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
+            diffuse=(0.68, 0.68, 0.68),
+        )
+
+    model = load_mjcf_model(model_path, configure=configure)
     # The free hand travels several times its own length beyond the initial shadow frustum.
     xy = trace["position"][:, :2]
     midpoint = (xy.max(axis=0) + xy.min(axis=0)) / 2

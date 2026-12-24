@@ -3,6 +3,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .locolab_usd_cache/
+*.usd
+*.usda
+*.usdc
+*.usdz
 .venv/
 build/
 dist/

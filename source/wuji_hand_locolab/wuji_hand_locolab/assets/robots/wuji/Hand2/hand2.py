@@ -11,56 +11,20 @@
 Reference: https://github.com/wuji-technology/wuji-description
 """
 
-import os
-from pathlib import Path
-from xml.etree import ElementTree
-
 from isaaclab.assets.articulation import ArticulationCfg
-from isaaclab.sensors import FrameTransformerCfg, OffsetCfg
-from isaaclab.sim.schemas import UsdPhysicsRigidBodyCfg
-from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
 
-from isaaclab_newton.sim.schemas import MujocoCollisionCfg, NewtonArticulationCfg
-from isaaclab_newton.sim.spawners.materials import NewtonMaterialCfg
+from isaaclab_newton.sim.schemas import MujocoCollisionCfg
 
-from locolab.assets.robots.common import LocoLabArticulationCfg, assetx_export_usd_cfg
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_actuators import HAND2_DRIVE, hand2_actuators
+from .hand2_actuators import hand2_actuators
+from .hand2_common import HAND2_JOINT_SDK_NAMES, HAND2_XML_DIR, hand2_right_cfg
 
-_HAND2_DIR = os.path.dirname(os.path.abspath(__file__))
-_HAND2_RIGHT_REORIENT_XML = os.path.join(_HAND2_DIR, "xml", "right_reorient.xml")
+__all__ = ["HAND2_JOINT_SDK_NAMES", "WUJI_HAND2_RIGHT_CFG"]
 
-# Thumb to pinky, four joints each: the wuji_sdk joint order.
-HAND2_JOINT_SDK_NAMES = list(HAND2_DRIVE)
-
-# The collision_props of the hand config replace what the helper derives from foot_expression.
-_HAND2_RIGHT_SPAWN = assetx_export_usd_cfg(
-    asset_path=_HAND2_RIGHT_REORIENT_XML, foot_expression="/.*/collisions.*", merge_fixed_joints=False
-)
-
-WUJI_HAND2_RIGHT_CFG = LocoLabArticulationCfg(
-    # the wuji_sdk device name of the hand
-    deployment_robot="wuji_hand_2",
-    spawn=_HAND2_RIGHT_SPAWN.replace(
-        articulation_props=[NewtonArticulationCfg(self_collision_enabled=True)],
-        # The kinematic mount becomes a mocap body in Newton's MuJoCo solver, so a reset can tilt the hand,
-        # as it does on wuji-mjlab's mocap base.
-        rigid_props={
-            "/.*": [_HAND2_RIGHT_SPAWN.rigid_props],
-            "/r_mount": [UsdPhysicsRigidBodyCfg(kinematic_enabled=True)],
-        },
-        # The contact model of wuji-mjlab's reorient task. Any link may touch the object, so every collider has
-        # tangential friction. Its priority over the object (0 by default) makes MuJoCo take condim, friction,
-        # solref and solimp of each hand-object contact from the hand alone.
-        collision_props={
-            "/.*/collisions.*": [
-                MujocoCollisionCfg(condim=3, priority=1, solref=(0.02, 1.5), solimp=(0.9, 0.95, 0.001, 0.5, 2.0))
-            ]
-        },
-        physics_material=[
-            UsdPhysicsRigidBodyMaterialCfg(static_friction=0.7, dynamic_friction=0.7, restitution=0.0),
-            NewtonMaterialCfg(torsional_friction=0.005, rolling_friction=0.0001),
-        ],
-    ),
+WUJI_HAND2_RIGHT_CFG = hand2_right_cfg(
+    HAND2_XML_DIR / "right_reorient.xml",
+    fixed_mount=True,
+    # Any link may touch the cube. The hand's contact parameters take priority over the object's.
+    collision=MujocoCollisionCfg(condim=3, priority=1, solref=(0.02, 1.5), solimp=(0.9, 0.95, 0.001, 0.5, 2.0)),
     init_state=ArticulationCfg.InitialStateCfg(
         # Palm up: the mount's x, y, z axes point along world y, z, x.
         pos=(0.0, 0.0, 0.5),
@@ -90,34 +54,5 @@ WUJI_HAND2_RIGHT_CFG = LocoLabArticulationCfg(
         joint_vel={".*": 0.0},
     ),
     actuators=hand2_actuators,
-    joint_sdk_names=HAND2_JOINT_SDK_NAMES,
 )
 """Configuration for the Wuji Hand 2 right hand, fixed at its mount, with the reorientation collision overlay."""
-
-
-HAND2_POSITION_SCALE = {name: 0.25 * limit / kp for name, (kp, _, limit) in HAND2_DRIVE.items()}
-
-DIGITS = ("thumb", "index_finger", "middle_finger", "ring_finger", "pinky")
-TIP_LINK_NAMES = [f"r_{digit}_distal" for digit in DIGITS]
-
-
-def fingertip_frames_cfg(xml_path: str | Path = _HAND2_RIGHT_REORIENT_XML) -> FrameTransformerCfg:
-    """Read the five tip offsets from MJCF in SDK order and track them relative to the mount.
-
-    The hand must be spawned at ``{ENV_REGEX_NS}/Robot``.
-    """
-    xml = ElementTree.parse(xml_path)
-    frames = []
-    for digit, link in zip(DIGITS, TIP_LINK_NAMES, strict=True):
-        name = f"r_{digit}_tip"
-        site = xml.find(f".//body[@name='{link}']/site[@name='{name}']")
-        if site is None:
-            raise ValueError(f"Missing fingertip {name} on {link} in {xml_path}")
-        frames.append(
-            FrameTransformerCfg.FrameCfg(
-                prim_path=f"{{ENV_REGEX_NS}}/Robot/{link}",
-                name=name,
-                offset=OffsetCfg(pos=tuple(map(float, site.attrib["pos"].split()))),
-            )
-        )
-    return FrameTransformerCfg(prim_path="{ENV_REGEX_NS}/Robot/r_mount", target_frames=frames)

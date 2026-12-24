@@ -99,8 +99,21 @@ The five-finger support reward is opt-in through `env.rewards.five_finger_suppor
 
 ## Implementation
 
-- [Velocity configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/velocity/config/wuji_hand2) and [roll and recovery configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/flip/config/wuji_hand2) bind each environment to its Z-RL runner. Flat walking uses LocoLab's curriculum checkpoint support to restore the command ranges and control step.
-- [Hand2 assets](../source/wuji_hand_locolab/wuji_hand_locolab/assets/robots/wuji/Hand2) share one mesh set. Five-finger walking, rolls and recovery use `right_free.xml` with the WH120 drive model. Upright walking uses `right_floating.xml` with the native Hand2 drives. Cube reorientation uses a fixed mount.
+[Velocity configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/velocity/config/wuji_hand2) and [roll and recovery configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/flip/config/wuji_hand2) bind each environment to its Z-RL runner. Flat walking uses LocoLab's curriculum checkpoint support to restore the command ranges and control step.
+
+## Assets
+
+The [Hand2 models](../source/wuji_hand_locolab/wuji_hand_locolab/assets/robots/wuji/Hand2) share one set of meshes in `meshes/right/`. Select the model through the task ID.
+
+| Task | Source MJCF | Mount and drives |
+| --- | --- | --- |
+| Five-finger walking, rolls and recovery | `xml/right_free.xml` | Free mount, WH120 drives |
+| Upright walking | `xml/right_floating.xml` | Free mount, native Hand2 drives |
+| Cube reorientation | `xml/right_reorient.xml` | Fixed mount, native Hand2 drives |
+
+On first use, LocoLab's [assetx exporter](https://github.com/syw-robotics/LocoLab/blob/dev-lab3.0/source/locolab/locolab/utils/urdf/README.md) converts the selected MJCF to USD. It needs a writable asset directory and `uv` on `PATH`. The first run may download converter dependencies.
+
+Simulation loads the USD from the generated bundle. Fingertip sensors and the rollout viewer read the matching `model.xml` through `robot_mjcf_path`. Edit the source MJCF and meshes and leave the generated `.locolab_usd_cache/` directory out of version control.
 
 Run `python -m pytest -q tests` in the installed environment to check task registration, assets, observation and action conventions, and rollout scoring.
 

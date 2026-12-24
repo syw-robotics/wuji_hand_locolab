@@ -14,7 +14,7 @@ from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
 
 import locolab.tasks  # noqa: F401
 from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
 from wuji_hand_locolab.utils.locomotion.rollout import command_course, registered_tasks
 
 

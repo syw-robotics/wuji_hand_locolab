@@ -10,7 +10,7 @@ from isaaclab_tasks.utils import import_packages
 # Register Gym environments.
 ##
 
-# The blacklist is used to prevent importing configs from sub-packages
-_BLACKLIST_PKGS = ["utils", ".mdp"]
+# Defer MDP terms and assetx exports until a task is selected.
+_BLACKLIST_PKGS = ["utils", ".mdp", ".mdp_cfg"]
 # Import all configs in this package
 import_packages(__name__, _BLACKLIST_PKGS)

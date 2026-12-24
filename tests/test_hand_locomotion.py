@@ -5,7 +5,6 @@
 
 import math
 from types import SimpleNamespace
-from xml.etree import ElementTree
 
 import pytest
 import torch
@@ -13,16 +12,12 @@ import torch
 from isaaclab_tasks.utils.hydra import resolve_task_config
 
 import locolab.tasks  # noqa: F401
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import (
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import (
     DIGITS,
-    TIP_LINK_NAMES,
-    fingertip_frames_cfg,
 )
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import (
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import (
     HAND2_JOINT_SDK_NAMES as JOINT_NAMES,
 )
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import FREE_XML
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import FREE_HAND_ACTUATORS, STANCE_JOINT_POS
 from wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp.observations import phase_features
 from wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp.rewards import flip_gravity
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg.curriculums_cfg import (
@@ -31,35 +26,6 @@ from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2
 )
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.actions import StanceJointPositionAction
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.curriculums import command_velocity_stages
-
-
-def test_hand_order_and_limits():
-    xml = ElementTree.parse(FREE_XML)
-    joints = xml.findall(".//worldbody//joint")
-    assert [joint.get("name") for joint in joints if joint.get("type") != "free"] == JOINT_NAMES
-    assert len(JOINT_NAMES) == len(STANCE_JOINT_POS) == 20
-    # Preserve the position command limits on import. WH120 gains and torques come from Python.
-    controls = xml.findall("actuator/*")
-    assert [control.get("joint") for control in controls] == JOINT_NAMES
-    ranges = {joint.get("name"): joint.get("range") for joint in joints}
-    for control in controls:
-        assert control.tag == "position"
-        assert control.get("ctrlrange") == ranges[control.get("joint")]
-        assert set(control.attrib) == {"name", "joint", "ctrlrange"}
-    drives = FREE_HAND_ACTUATORS["fingers"]
-    for joint in joints:
-        if joint.get("type") == "free":
-            continue
-        assert "actuatorfrcrange" not in joint.attrib
-        name = joint.attrib["name"]
-        lo, hi = map(float, joint.attrib["range"].split())
-        assert lo <= STANCE_JOINT_POS[name] <= hi
-        assert drives.joint_effort_limit[name] > 0
-    frames_cfg = fingertip_frames_cfg(FREE_XML)
-    assert frames_cfg.prim_path.rsplit("/", 1)[-1] == xml.find("./worldbody/body").attrib["name"]
-    frames = frames_cfg.target_frames
-    assert [f.name for f in frames] == [f"r_{digit}_tip" for digit in DIGITS]
-    assert [f.prim_path.split("/")[-1] for f in frames] == TIP_LINK_NAMES
 
 
 @pytest.mark.parametrize("task,axis", [("Velocity-Flat", None), ("Flip-Forward", 1), ("Flip-Side", 0)])
@@ -208,8 +174,9 @@ def test_twist_curriculum_uses_control_steps():
 @pytest.mark.parametrize("pair, feet", [("IM", (1, 2)), ("MR", (2, 3))])
 @pytest.mark.parametrize("play", [False, True])
 def test_biped_uses_native_hand(pair, feet, play):
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_POSITION_SCALE, WUJI_HAND2_RIGHT_CFG
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import WUJI_HAND2_RIGHT_CFG
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_actuators import HAND2_DRIVE
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_POSITION_SCALE
 
     task = f"Velocity-Biped-{pair}-WujiHand2" + ("-Play" if play else "")
     env, agent = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
@@ -265,24 +232,6 @@ def test_biped_ground_history_and_mount():
     other = SimpleNamespace(name="ground", body_ids=[4, 5])
     assert foot_forces(env, feet).tolist() == [[4, 0], [0, 3]]
     assert nonfoot_ground(env, other, 1.0).tolist() == [False, True]
-
-
-def test_viewer_uses_separate_fixed_and_floating_native_bundles():
-    from locolab.utils.viewer.assets import robot_mjcf_path
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import WUJI_HAND2_RIGHT_CFG
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_floating import WUJI_HAND2_RIGHT_FLOATING_CFG
-
-    fixed = ElementTree.parse(robot_mjcf_path(WUJI_HAND2_RIGHT_CFG))
-    floating = ElementTree.parse(robot_mjcf_path(WUJI_HAND2_RIGHT_FLOATING_CFG))
-    assert not fixed.findall(".//joint[@type='free']")
-    assert len(floating.findall(".//worldbody/body[@name='r_mount']/joint[@type='free']")) == 1
-    # A model name and a single free joint are the only intended differences.
-    floating.getroot().set("model", fixed.getroot().attrib["model"])
-    mount = floating.find(".//worldbody/body[@name='r_mount']")
-    mount.remove(mount.find("joint[@type='free']"))
-    assert ElementTree.canonicalize(ElementTree.tostring(fixed.getroot()), strip_text=True) == ElementTree.canonicalize(
-        ElementTree.tostring(floating.getroot()), strip_text=True
-    )
 
 
 def test_landing_support_requires_late_upright_ground_contacts():
@@ -490,7 +439,7 @@ def test_five_finger_task_and_participation():
 
 
 def test_curl_curriculum_keeps_support_drives_and_deploys_final_scale():
-    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_POSITION_SCALE
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_POSITION_SCALE
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.curriculums import reduce_free_motion
 
     task = "Velocity-Biped-IM-Curl-WujiHand2"

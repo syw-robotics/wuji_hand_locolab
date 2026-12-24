@@ -6,7 +6,7 @@
 
 from isaaclab.utils import configclass
 
-from .base_env_cfg import FreeHandEnvCfg
+from .free_env_cfg import FreeHandEnvCfg
 from .mdp_cfg import TWIST_STAGES, ActionsCfg, CommandsCfg, CurriculumCfg, ObservationsCfg, RewardsCfg, TerminationsCfg
 
 

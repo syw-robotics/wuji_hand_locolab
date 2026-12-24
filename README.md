@@ -30,7 +30,7 @@ Follow the [LocoLab installation guide](https://github.com/syw-robotics/LocoLab/
 uv pip install --no-deps -e source/wuji_hand_locolab
 ```
 
-LocoLab discovers the tasks through the `locolab.tasks` entry point.
+LocoLab discovers the tasks through the `locolab.tasks` entry point. Keep `uv` on `PATH` for the first run. LocoLab uses [assetx](docs/locomotion.md#assets) to convert the selected hand model and cache it for subsequent runs.
 
 ## Train and play
 

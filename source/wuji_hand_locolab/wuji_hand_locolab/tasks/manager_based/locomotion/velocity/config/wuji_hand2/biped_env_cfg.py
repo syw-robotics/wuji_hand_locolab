@@ -7,12 +7,12 @@ from isaaclab.assets import ArticulationCfg
 from isaaclab.sensors import ContactSensorCfg, FrameTransformerCfg
 from isaaclab.utils import configclass
 
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import (
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import (
     HAND2_JOINT_SDK_NAMES,
     HAND2_POSITION_SCALE,
     fingertip_frames_cfg,
 )
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_floating import FLOATING_XML, WUJI_HAND2_RIGHT_FLOATING_CFG
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_floating import WUJI_HAND2_RIGHT_FLOATING_CFG
 from wuji_hand_locolab.utils.locomotion import FINGER_PAIRS
 
 from .base_env_cfg import GROUND, HandBaseEnvCfg, HandPlayMixin, HandSceneCfg
@@ -53,7 +53,7 @@ class BipedSceneCfg(HandSceneCfg):
     """Measure fingertip poses and ground contacts on all hand links."""
 
     robot: ArticulationCfg = WUJI_HAND2_RIGHT_FLOATING_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
-    sites: FrameTransformerCfg = fingertip_frames_cfg(FLOATING_XML)
+    sites: FrameTransformerCfg = fingertip_frames_cfg(robot)
 
     ground_contact: ContactSensorCfg = ContactSensorCfg(
         prim_path="{ENV_REGEX_NS}/Robot/r_.*",

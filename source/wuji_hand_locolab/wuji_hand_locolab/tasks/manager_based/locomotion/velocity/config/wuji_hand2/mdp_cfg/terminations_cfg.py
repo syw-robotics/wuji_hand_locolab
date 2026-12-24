@@ -12,8 +12,8 @@ from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
 from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import TIP_LINK_NAMES
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import STANCE_HEIGHT
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import TIP_LINK_NAMES
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import STANCE_HEIGHT
 
 from . import MAX_SWING_TIPS, TIP_CONTACT
 
