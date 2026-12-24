@@ -2,7 +2,7 @@
 # All rights reserved.
 # Modifications are licensed under BSD-3-Clause.
 
-"""Dexterous manipulation environments on LocoLab.
+"""Wuji Hand 2 manipulation and locomotion environments on LocoLab.
 
 Import ``wuji_hand_locolab.tasks`` (or any LocoLab entry point) to register the Gym environments.
 The package root stays passive and does not load the simulator.

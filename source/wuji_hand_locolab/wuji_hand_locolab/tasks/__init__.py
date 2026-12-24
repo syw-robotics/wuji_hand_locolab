@@ -2,7 +2,7 @@
 # All rights reserved.
 # Modifications are licensed under BSD-3-Clause.
 
-"""Package containing task implementations for dexterous manipulation environments."""
+"""Register Wuji Hand 2 manipulation and locomotion tasks."""
 
 from isaaclab_tasks.utils import import_packages
 

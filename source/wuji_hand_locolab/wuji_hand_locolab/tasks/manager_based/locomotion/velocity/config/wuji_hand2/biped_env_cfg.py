@@ -1,0 +1,209 @@
+# Copyright (c) 2026, The Loco Lab Project Developers.
+# SPDX-License-Identifier: BSD-3-Clause
+"""Two-finger walking with the native right hand on a dynamic mount."""
+
+from isaaclab.assets import ArticulationCfg
+from isaaclab.sensors import ContactSensorCfg, FrameTransformerCfg
+from isaaclab.utils import configclass
+
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2 import HAND2_JOINT_SDK_NAMES
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_locomotion import (
+    HAND2_POSITION_SCALE,
+    WUJI_HAND2_RIGHT_FLOATING_CFG,
+    fingertip_frames_cfg,
+)
+
+from .base_env_cfg import GROUND, HandBaseEnvCfg, HandPlayMixin, HandSceneCfg
+from .mdp_cfg.biped import PAIRS, pair_selectors
+from .mdp_cfg.biped.actions_cfg import BipedActionsCfg
+from .mdp_cfg.biped.commands_cfg import BipedCommandsCfg
+from .mdp_cfg.biped.curriculums_cfg import CurlCurriculumCfg
+from .mdp_cfg.biped.events_cfg import BipedEventsCfg
+from .mdp_cfg.biped.observations_cfg import BipedObservationsCfg
+from .mdp_cfg.biped.rewards_cfg import BipedRewardsCfg
+from .mdp_cfg.biped.terminations_cfg import BipedTerminationsCfg
+
+
+# Initial poses adapted from Project SuperDex assets/tasks/wuji_walk/generate.py
+# (Apache-2.0). The longest finger bends to level its pad with the shorter one.
+def biped_pose(pair: str):
+    """Set the joint angles and mount height for the index–middle (IM) or middle–ring (MR) stance."""
+    thumb = (0.6, 0.0, 0.6, 0.6)
+    tucked = (1.2, 0.3, 1.2, 0.8)
+    straight = (0.0,) * 4
+    if pair == "IM":
+        q = thumb + straight + (-0.27, 0.0, 0.6, 0.24) + (1.2, 0.0, 1.2, 0.8) + tucked
+        z = 0.2052
+    elif pair == "MR":
+        q = thumb + tucked + (-0.36, 0.0, 0.8, 0.32) + straight + tucked
+        z = 0.2007
+    else:
+        raise ValueError(pair)
+    return ArticulationCfg.InitialStateCfg(
+        pos=(0.0, 0.0, z), joint_pos=dict(zip(HAND2_JOINT_SDK_NAMES, q, strict=True))
+    )
+
+
+@configclass
+class BipedSceneCfg(HandSceneCfg):
+    """Measure fingertip poses and ground contacts on all hand links."""
+
+    robot: ArticulationCfg = WUJI_HAND2_RIGHT_FLOATING_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+    sites: FrameTransformerCfg = fingertip_frames_cfg()
+
+    ground_contact: ContactSensorCfg = ContactSensorCfg(
+        prim_path="{ENV_REGEX_NS}/Robot/r_.*",
+        filter_shape_prim_expr=[f"{GROUND}/.*"],
+        update_period=0.0,
+        history_length=4,
+    )
+
+
+@configclass
+class BipedEnvCfg(HandBaseEnvCfg):
+    """Walk along local +Y on two alternating fingers.
+
+    Set the finger pair and curl mode at construction. They determine the reset pose, contact selectors and action
+    scales before Hydra applies overrides.
+    """
+
+    curriculum: CurlCurriculumCfg | None = None
+    pair: str = "IM"
+    curled: bool = False
+
+    scene: BipedSceneCfg = BipedSceneCfg(num_envs=4096)
+    observations: BipedObservationsCfg = BipedObservationsCfg()
+    actions: BipedActionsCfg = BipedActionsCfg()
+    commands: BipedCommandsCfg = BipedCommandsCfg()
+    rewards: BipedRewardsCfg = BipedRewardsCfg()
+    terminations: BipedTerminationsCfg = BipedTerminationsCfg()
+    events: BipedEventsCfg = BipedEventsCfg()
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.episode_length_s = 20.0
+        self.scene.robot.init_state = biped_pose(self.pair)
+        feet, other, distal, arms = pair_selectors(self.pair)
+        if self.curled:
+            self.curriculum = CurlCurriculumCfg()
+            # Derive residuals from the native drives on every config copy. Only the three free digits shrink.
+            scale = HAND2_POSITION_SCALE.copy()
+            for name in arms.joint_names:
+                scale[name] *= 0.04
+            self.actions.joint_pos.scale = scale
+            self.rewards.twist_error.weight = -0.7
+            self.rewards.arm_speed.weight = -0.08
+            self.rewards.arms.weight = -3.0
+        self.observations.critic.load.params["sensor_cfg"] = feet
+        self.rewards.gait.params["sensor_cfg"] = feet.copy()
+        self.rewards.clearance.params["tip_indices"] = PAIRS[self.pair]
+        self.rewards.slip.params = {"sensor_cfg": feet.copy(), "asset_cfg": distal, "tip_indices": PAIRS[self.pair]}
+        self.rewards.arms.params = {"asset_cfg": arms}
+        self.rewards.arm_speed.params = {"asset_cfg": arms.copy()}
+        self.rewards.landing.params = {"sensor_cfg": feet.copy()}
+        self.terminations.nonfoot.params["sensor_cfg"] = other
+
+    def configure_play(self) -> None:
+        """Drop the curriculum as well, so curled variants play with their final action scales."""
+        super().configure_play()
+        self.curriculum = None
+
+
+@configclass
+class IndexMiddleEnvCfg(BipedEnvCfg):
+    pair: str = "IM"
+
+
+@configclass
+class IndexMiddleEnvCfg_PLAY(HandPlayMixin, IndexMiddleEnvCfg):
+    pass
+
+
+@configclass
+class MiddleRingEnvCfg(BipedEnvCfg):
+    pair: str = "MR"
+
+
+@configclass
+class MiddleRingEnvCfg_PLAY(HandPlayMixin, MiddleRingEnvCfg):
+    pass
+
+
+@configclass
+class HighStepEnvCfg(BipedEnvCfg):
+    """Increase swing clearance while limiting wrist motion and motion of the three unused fingers."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.rewards.smooth_twist.weight = 1.3
+        self.rewards.smooth_twist.params.update(planar_std=0.04, yaw_std=0.12)
+        if not self.curled:
+            self.rewards.arm_speed.weight = -0.007
+            self.rewards.arms.weight = -1.6
+        self.rewards.joint_acc.weight = -1.2e-6
+        self.rewards.smoothness.weight = -0.011
+        self.rewards.action_rate_l2.weight = -0.034
+        self.rewards.tilt.weight = -3.0
+        self.rewards.gait.weight = 0.85
+        self.rewards.clearance.weight = -95.0
+        self.rewards.slip.weight = -1.25
+
+
+@configclass
+class IndexMiddleHighEnvCfg(HighStepEnvCfg):
+    pair: str = "IM"
+
+
+@configclass
+class IndexMiddleHighEnvCfg_PLAY(HandPlayMixin, IndexMiddleHighEnvCfg):
+    pass
+
+
+@configclass
+class MiddleRingHighEnvCfg(HighStepEnvCfg):
+    pair: str = "MR"
+
+
+@configclass
+class MiddleRingHighEnvCfg_PLAY(HandPlayMixin, MiddleRingHighEnvCfg):
+    pass
+
+
+@configclass
+class IndexMiddleCurlEnvCfg(IndexMiddleEnvCfg):
+    curled: bool = True
+
+
+@configclass
+class IndexMiddleCurlEnvCfg_PLAY(HandPlayMixin, IndexMiddleCurlEnvCfg):
+    pass
+
+
+@configclass
+class MiddleRingCurlEnvCfg(MiddleRingEnvCfg):
+    curled: bool = True
+
+
+@configclass
+class MiddleRingCurlEnvCfg_PLAY(HandPlayMixin, MiddleRingCurlEnvCfg):
+    pass
+
+
+@configclass
+class IndexMiddleHighCurlEnvCfg(IndexMiddleHighEnvCfg):
+    curled: bool = True
+
+
+@configclass
+class IndexMiddleHighCurlEnvCfg_PLAY(HandPlayMixin, IndexMiddleHighCurlEnvCfg):
+    pass
+
+
+@configclass
+class MiddleRingHighCurlEnvCfg(MiddleRingHighEnvCfg):
+    curled: bool = True
+
+
+@configclass
+class MiddleRingHighCurlEnvCfg_PLAY(HandPlayMixin, MiddleRingHighCurlEnvCfg):
+    pass

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wuji_hand_locolab"
 version = "0.1.0"
-description = "Dexterous manipulation environments on LocoLab"
+description = "Wuji Hand 2 manipulation and locomotion environments on LocoLab"
 license = { text = "BSD-3-Clause" }
 requires-python = ">=3.10"
 dependencies = ["locolab"]
@@ -14,8 +14,8 @@ dependencies = ["locolab"]
 wuji_hand_locolab = "wuji_hand_locolab.tasks"
 
 [tool.setuptools]
-# The package license, and the Apache-2.0 license and NOTICE of the code adapted from wuji-mjlab.
-license-files = ["LICENSE", "licenses/wuji-mjlab/*"]
+# Keep the package license and the attribution files for all adapted tasks.
+license-files = ["LICENSE", "licenses/wuji-mjlab/*", "licenses/project-superdex/*", "licenses/wuji-isaaclab-exp/*"]
 
 [tool.setuptools.packages.find]
 where = ["."]

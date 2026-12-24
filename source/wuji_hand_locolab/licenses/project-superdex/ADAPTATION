@@ -1,0 +1,6 @@
+Portions Copyright (c) Meta Platforms, Inc. and affiliates.
+Project SuperDex, Apache License 2.0
+https://github.com/facebookresearch/project_superdex/blob/6ea0823f577a6e1186b16a82a4846f4b346bd6a3/assets/tasks/wuji_walk/generate.py
+The IM and MR initial joint poses, heights and timing parameters were adapted
+for LocoLab. Environments, rewards and sensor selection are implemented for
+the LocoLab right hand. No SuperDex lab files or models are bundled.
