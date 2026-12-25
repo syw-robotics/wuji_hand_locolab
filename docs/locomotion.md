@@ -58,7 +58,7 @@ python scripts/z_rl/play.py --task "$task" --physics newton_mjwarp --num_envs 1 
 
 Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Use the task ID from training. The gallery shows policies trained with task-specific settings. Locomotion checkpoints are not bundled.
 
-Keep the run's `params/env.yaml` beside the checkpoint. Both `play.py` and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, action scales and offsets, velocity and action filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. Supply the training overrides yourself when the file is missing or when using `play.py --train_env_cfg`.
+Keep the run's `params/env.yaml` beside the checkpoint. Both `play.py` and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, soft joint limits, per-joint target bounds, action scales and offsets, filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. Supply the training overrides yourself when the file is missing or when using `play.py --train_env_cfg`.
 
 Add `--export_onnx` to the play command to write the normalized actor to `exported/policy.onnx` beside the checkpoint. For locomotion, keep the control settings with the actor. The cube task has its own wuji-mjlab deployment format.
 
@@ -90,6 +90,22 @@ A single trial uses a fixed reset. The tool writes `rollout.mp4`, `trace.npz` an
 For a batch, add `--num_envs 256 --no-video` (`--trials` is an alias for `--num_envs`). Checkpoints recorded together share one simulation and must use matching control settings. The tool retains randomized resets and writes every trial's scores to `trials.json`. The saved trace represents the first passing trial or the first trial if none pass.
 
 Use `--course` with Flat, Omni or OmniSmooth for four consecutive five-second commands. In a single trial, seed 24 sets the second command to zero. For a fixed forward speed, replace `--course` with `--speed 0.12`. Omit both flags for the other tasks.
+
+### Check a ground roll
+
+Set `CHECKPOINT` to a forward-roll policy, or use `Flip-Side-WujiHand2` with a side-roll policy. Keep the corresponding `params/env.yaml` beside the checkpoint. The soft range changes both the normalized observations and the targets. Optional `actions.joint_pos.clip` bounds in radians further restrict targets before smoothing.
+
+```bash
+python scripts/tools/record_hand_rollout.py --task Flip-Forward-WujiHand2 --checkpoint "$CHECKPOINT" \
+    --physics newton_mjwarp --viz none --seed 25319 --num_envs 1024 --no-video --output outputs/roll
+```
+
+Inspect `trials.json` for the whole batch. A roll passes `landed` only if it completes one turn over the palm, settles on the fingertips and stays within the model's joint position limits. Older traces without limit measurements cannot pass this check.
+
+- `min_joint_margin_deg` is the smallest distance to either joint limit across all 20 joints. The recorder checks the initial pose and every 5 ms physics step, including the step before reset. A negative value means the joint crossed a limit.
+- `joint_limit_steps` counts 20 ms control intervals with at least one excursion. The per-joint minima are stored in `trace.npz` as `joint_margin` in radians.
+- `action_clip_fraction` measures the fraction of policy outputs outside [−1, 1] before target scaling. Contact forces can move a joint past its commanded target.
+- `peak_speed_ratio` compares the fastest measured motion of each joint with its motor's no-load speed and reports the largest ratio. Passive motion can exceed this speed. Passing the position check alone does not establish hardware readiness.
 
 ## Contact and tracking
 

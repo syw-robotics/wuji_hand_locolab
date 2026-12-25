@@ -56,6 +56,7 @@ def rotation(axis, fraction):
         dt=0.02,
         timeout=True,
         gravity=g,
+        joint_margin=np.full((150, 20), 0.1),
         position=np.zeros((150, 3)),
         xyzw=q,
         angular=np.zeros((150, 3)),
@@ -73,6 +74,14 @@ def test_measured_turns(task, axis, fraction):
     assert scoring.landed(metrics) == (fraction == 1.0)
 
 
+def test_roll_without_joint_samples_cannot_pass():
+    trace = rotation(1, 1.0)
+    del trace["joint_margin"]
+    result = scoring.metrics("Flip-Forward-WujiHand2", trace, 0.0)
+    assert result["turns"] == pytest.approx(1.0)
+    assert not scoring.landed(result)
+
+
 def test_requires_ground_roll_and_recovery(tmp_path):
     good = scoring.metrics("Flip-Forward-WujiHand2", rotation(1, 1.0), 0.0)
     for bad in (dict(timeout=False), dict(roll_palm_frames=0), dict(final_stance_tips=0), dict(final_palm_contact=1)):
@@ -83,6 +92,30 @@ def test_requires_ground_roll_and_recovery(tmp_path):
     index, picked = recorder.save_trial_metrics(tmp_path, records)
     assert (index, picked["successes"], picked["trials"]) == (1, 2, 3)
     assert [r["landed"] for r in records] == [False, True, True]
+
+
+@pytest.mark.parametrize(("task", "axis"), [("Flip-Forward-WujiHand2", 1), ("Flip-Side-WujiHand2", 0)])
+def test_roll_rejects_a_limit_violation_between_video_frames(task, axis, tmp_path):
+    trace = rotation(axis, 1.0)
+    trace.update(
+        linear=np.zeros((150, 3)),
+        joints=np.zeros((150, 20)),
+        action=np.ones((150, 20)),
+    )
+    trace["action"][0, :2] = [-2.0, 2.0]
+    trace["peak_speed_ratio"] = np.full((150, 20), 1.5)
+    trace["joint_margin"][30, 5] = 0.0
+    good = scoring.evaluate_trace(task, trace, 0.0)
+    assert good["action_clip_fraction"] == pytest.approx(2 / 3000)
+    assert good["peak_speed_ratio"] == 1.5
+    assert good["joint_limit_steps"] == 0
+    # Two simultaneous excursions still count as one affected control interval.
+    trace["joint_margin"][30, 5:7] = np.deg2rad([-5.37, -0.1])
+    bad = scoring.evaluate_trace(task, trace, 0.0)
+    assert bad["min_joint_margin_deg"] == pytest.approx(-5.37)
+    assert bad["joint_limit_steps"] == 1
+    index, result = recorder.save_trial_metrics(tmp_path, [bad, good])
+    assert index == 1 and result["successes"] == 1
 
 
 @pytest.mark.parametrize("speed", [0.12, -0.12])

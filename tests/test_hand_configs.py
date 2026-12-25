@@ -175,14 +175,23 @@ def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path
     stance = dict(cfg.scene.robot.init_state.joint_pos)
     stance[JOINT_NAMES[0]] = 0.27
     saved = {
-        "actions": {"joint_pos": {"alpha": 0.73, "digit_scale": (1.0, 0.5, 0.8, 1.1, 1.2)}},
+        "actions": {
+            "joint_pos": {
+                "alpha": 0.73,
+                "clip": {JOINT_NAMES[5]: (-0.5, 0.5)},
+                "digit_scale": (1.0, 0.5, 0.8, 1.1, 1.2),
+            }
+        },
         "observations": {
             "policy": {
                 "base_ang_vel": {"delay_min_lag": 1, "delay_max_lag": 1},
                 "joint_vel": {"scale": 0.18, "params": {"lowpass_cutoff_hz": 70.0}},
             }
         },
-        "scene": {"num_envs": 4096, "robot": {"init_state": {"joint_pos": stance}}},
+        "scene": {
+            "num_envs": 4096,
+            "robot": {"init_state": {"joint_pos": stance}, "soft_joint_pos_limit_factor": 0.78},
+        },
     }
     dump_yaml(str(tmp_path / "params/env.yaml"), saved)
     previous = cfg.actions.joint_pos.alpha
@@ -199,6 +208,8 @@ def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path
     assert cfg.scene.num_envs == 1 and not cfg.observations.policy.enable_corruption
     cfg.restore_checkpoint(checkpoint, [], for_play=True)
     assert cfg.actions.joint_pos.alpha == 0.73
+    assert cfg.scene.robot.soft_joint_pos_limit_factor == 0.78
+    assert cfg.actions.joint_pos.clip == {JOINT_NAMES[5]: (-0.5, 0.5)}
     assert cfg.scene.robot.init_state.joint_pos == stance
     assert cfg.observations.policy.joint_vel.scale == 0.18
     assert cfg.observations.policy.joint_vel.params["lowpass_cutoff_hz"] == 70.0

@@ -27,8 +27,8 @@ class StanceJointPositionAction(EncoderBiasJointPositionAction):
     """Turn normalized actions into smoothed joint position targets around the stance.
 
     Each control step clips the action to [-1, 1], scales it, applies the optional fade and adds the offset. The
-    result is clipped to the soft joint limits before it enters an exponential moving average. ``raw_actions`` holds
-    the clipped action.
+    result is constrained by both the soft limits and any narrower per-joint ``clip`` bounds [rad] before smoothing.
+    ``raw_actions`` holds the clipped action.
 
     Targets refer to encoder readings. The parent class removes the encoder bias when it writes them to the drives.
     """
@@ -48,6 +48,13 @@ class StanceJointPositionAction(EncoderBiasJointPositionAction):
                 raise ValueError("Digit scales require the Hand2 SDK joint order.")
             self._scale = self._scale * torch.tensor(cfg.digit_scale, device=self.device).repeat_interleave(4)
         self._limits = self._asset.data.soft_joint_pos_limits.torch[:, self._joint_ids]
+        if cfg.clip is not None:
+            # Restrict drive targets without changing the encoder normalization seen by a trained actor.
+            lower = self._limits[..., 0].maximum(self._clip[..., 0])
+            upper = self._limits[..., 1].minimum(self._clip[..., 1])
+            if not (lower <= upper).all():
+                raise ValueError("Action clip bounds must intersect the soft joint limits.")
+            self._limits = torch.stack((lower, upper), dim=-1)
         if not 0.0 <= cfg.stand_alpha <= 1.0:
             raise ValueError("stand_alpha must be in [0, 1].")
         if cfg.stand_alpha:

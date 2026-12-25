@@ -19,21 +19,71 @@ if not os.environ.get("DISPLAY"):
     os.environ.setdefault("MUJOCO_GL", "egl")
 
 import numpy as np
+import torch
 
 from isaaclab.app import add_launcher_args, launch_simulation
+from isaaclab.managers import RecorderTermCfg
+from isaaclab.managers.recorder_manager import DatasetExportMode, RecorderManagerBaseCfg, RecorderTerm
+from isaaclab.utils import configclass
 
 from isaaclab_tasks.utils.hydra import setup_preset_cli
 
 import locolab.tasks  # noqa: F401
 from locolab.entrypoints.common.playback import resolve_play_config
 from locolab.utils.mdp2.backend import make_mdp_env, wrap_z_rl_env
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import NO_LOAD_SPEED
 from wuji_hand_locolab.utils.locomotion.metrics import evaluate_trace
 from wuji_hand_locolab.utils.locomotion.rollout import command_course, registered_tasks, save_trial_metrics, simulate
+
+
+class RollJointLimits(RecorderTerm):
+    """Track physical joint clearance and speed throughout a roll, including the terminal physics step."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        hand = env.scene["robot"]
+        self.data = hand.data
+        ids, names = hand.find_joints(HAND2_JOINT_SDK_NAMES, preserve_order=True)
+        self.ids = torch.tensor(ids, device=env.device)
+        self.lower, self.upper = self.data.joint_pos_limits.torch[:, self.ids].unbind(-1)
+        speeds = env.cfg.actions.joint_pos.no_load_speed or NO_LOAD_SPEED
+        self.no_load_speed = torch.tensor([speeds[name] for name in names], device=env.device)
+
+    def record_pre_step(self):
+        """Include the initial pose even if the first action moves the joint back into range."""
+        self.margin = self._clearance()
+        self.peak_speed_ratio = self._speed_ratio()
+        return None, None
+
+    def record_post_physics_decimation_step(self):
+        """Update before auto-reset so a brief impact cannot disappear between two video frames."""
+        self.margin = self.margin.minimum(self._clearance())
+        self.peak_speed_ratio = self.peak_speed_ratio.maximum(self._speed_ratio())
+        return None, None
+
+    def _clearance(self):
+        q = self.data.joint_pos.torch[:, self.ids]
+        return (q - self.lower).minimum(self.upper - q)
+
+    def _speed_ratio(self):
+        return self.data.joint_vel.torch[:, self.ids].abs() / self.no_load_speed
+
+
+@configclass
+class RollRecordersCfg(RecorderManagerBaseCfg):
+    """The rollout trace owns the samples. No separate Isaac Lab dataset is needed."""
+
+    dataset_export_mode = DatasetExportMode.EXPORT_NONE
+    export_in_record_pre_reset = False
+    roll_limits = RecorderTermCfg(class_type=RollJointLimits)
 
 
 def configure(args: argparse.Namespace, cfg) -> None:
     """Apply trial settings in place and fix the reset pose for a single trial."""
     cfg.seed = args.seed
+    if args.task.startswith("Flip-"):
+        cfg.recorders = RollRecordersCfg()
     if args.num_envs == 1:
         pose = {}
         if args.task.startswith("Recovery"):

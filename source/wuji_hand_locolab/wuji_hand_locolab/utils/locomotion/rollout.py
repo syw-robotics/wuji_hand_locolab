@@ -61,6 +61,8 @@ def simulate(env, policy, steps: int, course: np.ndarray | None = None) -> list[
 
     obs, _ = env.reset()
     raw = env.unwrapped
+    recorder = raw.recorder_manager
+    limits = recorder.get_term("roll_limits") if "roll_limits" in recorder.active_terms else None
     # FrameTransformer can otherwise expose the preceding episode at reset.
     raw.scene["sites"].update(0.0, force_recompute=True)
     robot = raw.scene["robot"]
@@ -136,10 +138,16 @@ def simulate(env, policy, steps: int, course: np.ndarray | None = None) -> list[
             fields["nonfoot"] = other_load(raw, other)[:, None]
         if step == 0:
             layout = {key: value.shape[1] for key, value in fields.items()}
+            width = sum(layout.values())
+            if limits is not None:
+                layout["joint_margin"] = layout["joints"]
+                layout["peak_speed_ratio"] = layout["joints"]
             # Copy the live simulation views into one device buffer. Transfer only after the rollout.
             samples = fields["position"].new_empty((steps, env.num_envs, sum(layout.values())))
-        torch.cat(tuple(fields.values()), dim=1, out=samples[step])
+        torch.cat(tuple(fields.values()), dim=1, out=samples[step, :, :width])
         obs, _, done, info = env.step(action)
+        if limits is not None:
+            torch.cat((limits.margin, limits.peak_speed_ratio), dim=1, out=samples[step, :, width:])
         policy.reset(done)
         ends[step, :, 0].copy_(done)
         ends[step, :, 1].copy_(info["time_outs"])

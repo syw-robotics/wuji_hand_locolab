@@ -11,6 +11,9 @@ Gravity, linear velocity [m/s], angular velocity [rad/s] and commanded twist use
 ``joints`` stores 20 joint angles [rad] in SDK order. ``forces`` holds the five fingertip ground
 loads [N] from thumb to little finger. ``palm`` indicates mount or wrist contact. For two-finger
 gaits, ``nonfoot`` is the peak total ground load [N] on other links over a control step.
+For rolls, ``joint_margin`` holds each joint's minimum signed distance [rad] to either physical
+limit during that control step. Negative values indicate an excursion beyond the model range.
+``peak_speed_ratio`` is the peak absolute speed divided by the motor's no-load speed, per joint and interval.
 """
 
 from __future__ import annotations
@@ -125,6 +128,16 @@ def metrics(task: str, trace: dict, speed: float) -> dict:
             roll_palm_frames=int(np.count_nonzero(t["palm"][(time >= 0.5) & (time <= 1.5)])),
             landing_upright_min=float(-g[time >= 1.8, 2].max()) if time[-1] >= 1.8 else None,
         )
+        if "joint_margin" in t:
+            margin = t["joint_margin"]
+            result.update(
+                min_joint_margin_deg=float(np.rad2deg(margin.min())),
+                joint_limit_steps=int((margin < 0).any(axis=1).sum()),
+            )
+        if "action" in t:
+            result["action_clip_fraction"] = float((np.abs(t["action"]) > 1.0).mean())
+        if "peak_speed_ratio" in t:
+            result["peak_speed_ratio"] = float(t["peak_speed_ratio"].max())
     return result
 
 
@@ -377,9 +390,10 @@ def evaluate_trace(task: str, trace: dict, speed: float, course: bool = False) -
 
 
 def landed(m: dict) -> bool:
-    """Check for a full turn over the palm followed by stable fingertip support."""
+    """Require a full roll, stable fingertip support and a recorded, violation-free joint range."""
     return (
         m["timeout"]
+        and m.get("joint_limit_steps") == 0
         and abs(m["turns"] - 1.0) < 0.09
         and abs(m["body_axis_turns"] - 1.0) < 0.24
         and m["peak_inversion"] > 0.80

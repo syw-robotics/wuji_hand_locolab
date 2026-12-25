@@ -7,6 +7,7 @@
 
 import math
 
+from isaaclab.envs.mdp import action_l2
 from isaaclab.managers import RewardTermCfg
 from isaaclab.utils import configclass
 
@@ -69,7 +70,10 @@ class RewardsCfg:
     palm_touch = RewardTermCfg(
         func=mdp.palm_touch, weight=-20.0, params={"before_s": FLIP_START_S, "after_s": FLIP_START_S + FLIP_S}
     )
-    dof_pos_limits = RewardTermCfg(func=loco_mdp.joint_pos_limits, weight=-1.0, params={"asset_cfg": FINGERS})
+    dof_pos_limits = RewardTermCfg(func=loco_mdp.joint_pos_limits, weight=-45.0, params={"asset_cfg": FINGERS})
+    joint_vel_l2 = RewardTermCfg(func=loco_mdp.joint_vel_l2, weight=-0.001, params={"asset_cfg": FINGERS})
+    # Penalize the policy output before the hand action clips it to [-1, 1].
+    action_l2 = RewardTermCfg(func=action_l2, weight=-0.004)
     action_rate_l2 = RewardTermCfg(func=loco_mdp.action_rate_l2, weight=-0.001)
     joint_torques_l2 = RewardTermCfg(func=loco_mdp.joint_torques_l2, weight=-5.0e-4, params={"asset_cfg": FINGERS})
 

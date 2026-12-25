@@ -68,6 +68,8 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
         """Yield the saved fields that affect the policy's inputs and actuator targets."""
         # JointPositionAction uses the initial joint angles when use_default_offset is set.
         yield "scene.robot.init_state", vars(self.scene.robot.init_state), ("joint_pos",)
+        # Both normalized encoder readings and position targets depend on the soft range.
+        yield "scene.robot", vars(self.scene.robot), ("soft_joint_pos_limit_factor",)
         velocity = self.observations.policy.joint_vel
         yield "observations.policy.joint_vel", vars(velocity), ("scale",)
         yield "observations.policy.joint_vel.params", velocity.params, ("lowpass_cutoff_hz",)
@@ -76,6 +78,7 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
             vars(self.actions.joint_pos),
             (
                 "scale",
+                "clip",
                 "offset",
                 "use_default_offset",
                 "alpha",
