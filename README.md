@@ -7,7 +7,7 @@ Train Wuji Hand 2 to walk on its fingertips, roll across the ground, recover fro
 ## Hand locomotion
 
 <div align="center">
-  <video src="https://github.com/user-attachments/assets/82ae6ca1-8606-49d8-954f-88c1f2a8af34" width="800" controls></video>
+  <video src="https://github.com/user-attachments/assets/fbfae8d6-8f34-4624-819a-158b95fa364b" width="800" controls></video>
 </div>
 
 The [29-second video](docs/media/locomotion.mp4) shows nine simulation rollouts at real-time speed, from fingertip walking to recovery after a side fall. The five-finger walking and ground roll policies receive gravity and angular velocity observations with a 20 ms delay. In the two-finger gaits, the other three fingers curl toward the palm. Both ground rolls stayed within the model’s [joint position limits](docs/locomotion.md#check-a-ground-roll) at every 1 ms physics step in these clips. Some joints still exceeded their motor’s no-load speed.
