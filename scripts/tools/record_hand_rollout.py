@@ -1,7 +1,7 @@
 # Copyright (c) 2026, The Loco Lab Project Developers.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Record and score Wuji Hand 2 policies in the registered LocoLab play environment.
+"""Record and score Wuji Hand 2 policies in LocoLab using the play or training environment.
 
 Each checkpoint gets one selected trace, its metrics and an optional video rendered from the recorded poses.
 """
@@ -109,10 +109,7 @@ def configure(args: argparse.Namespace, cfg) -> None:
 def main() -> None:
     """Score all checkpoints in one simulation, then render the selected trials after closing it."""
     parser = argparse.ArgumentParser(description=__doc__)
-    # The recorder always evaluates the registered play config with the Torch managers.
-    parser.set_defaults(
-        agent="z_rl_cfg_entry_point", mdp_backend="torch", train_env_cfg=False, motion_file=None, evaluate=True
-    )
+    parser.set_defaults(agent="z_rl_cfg_entry_point", mdp_backend="torch", motion_file=None, evaluate=True)
     parser.add_argument("--task", required=True, choices=registered_tasks())
     parser.add_argument("--checkpoint", type=Path, nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -123,7 +120,12 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
-        "--num_envs", "--trials", type=int, default=1, help="Use multiple randomized Play resets and report each trial."
+        "--num_envs", "--trials", type=int, default=1, help="Use multiple randomized resets and report each trial."
+    )
+    parser.add_argument(
+        "--train_env_cfg",
+        action="store_true",
+        help="Use the registered training environment, including its randomization, for inference.",
     )
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--no-video", action="store_true")
@@ -163,6 +165,9 @@ def main() -> None:
                 policy = runner.get_inference_policy(device=env.device)
                 traces = simulate(env, policy, steps, course)
                 trials = [evaluate_trace(task, t, args.speed, args.course) for t in traces]
+                if task.startswith("Flip-"):
+                    for trial in trials:
+                        trial["min_margin_joint"] = HAND2_JOINT_SDK_NAMES[trial["min_margin_joint_index"]]
                 i, result = save_trial_metrics(dst, trials)
                 trace = traces[i]
                 label = f"   /   trial {i + 1} of {len(trials)}" if len(trials) > 1 else ""
@@ -172,6 +177,7 @@ def main() -> None:
                     checkpoint=str(ckpt),
                     checkpoint_sha256=digest,
                     task=task,
+                    train_env_cfg=args.train_env_cfg,
                     seed=args.seed,
                     iteration=runner.current_learning_iteration,
                 )

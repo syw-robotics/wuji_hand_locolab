@@ -85,7 +85,7 @@ Roll playback restores the physics step and decimation from `params/env.yaml`. K
 
 ## Record a rollout
 
-The [rollout tool](../scripts/tools/record_hand_rollout.py) uses the registered play environment. Scoring requires NumPy and SciPy. Install OpenCV and FFmpeg and select a MuJoCo rendering backend for video, or use `--no-video` for metrics only. Set `CHECKPOINT` to a trained OmniSmooth checkpoint.
+The [rollout tool](../scripts/tools/record_hand_rollout.py) uses the registered play environment by default. Scoring requires NumPy and SciPy. Install OpenCV and FFmpeg and select a MuJoCo rendering backend for video, or use `--no-video` for metrics only. Set `CHECKPOINT` to a trained OmniSmooth checkpoint.
 
 ```bash
 task=Velocity-OmniSmooth-WujiHand2
@@ -108,10 +108,14 @@ python scripts/tools/record_hand_rollout.py --task Flip-Forward-WujiHand2 --chec
     --physics newton_mjwarp --viz none --seed 25319 --num_envs 1024 --no-video --output outputs/roll
 ```
 
+For a stress test, add `--train_env_cfg` to the recording command and use a separate output folder. This selects the registered training environment while retaining the saved control settings and running inference only. The roll tasks randomize contact, drives, masses and sensor readings. Start a new process with a different seed for another draw of the physical parameters. Changing the reset seed inside an existing simulation leaves startup parameters unchanged.
+
+To isolate the contribution of motor strength, repeat the stress test with the same seed and batch size and pass `env.events.robot_effort_limits.params.scale_range=[1.0,1.0]`. This keeps the nominal torque limits and the torque-speed curve. Compare the full batches, since the video shows only the selected trial.
+
 Inspect `trials.json` for the whole batch. A roll passes `landed` only if it completes one turn over the palm, settles on the fingertips and stays within the model's joint position limits. Older traces without limit measurements cannot pass this check.
 
 - `min_joint_margin_deg` is the smallest distance to either joint limit across all 20 joints. The recorder checks the initial pose and every physics step, including the step before reset. A negative value means the joint crossed a limit.
-- `joint_limit_steps` counts 20 ms control intervals with at least one excursion. The per-joint minima are stored in `trace.npz` as `joint_margin` in radians.
+- `joint_limit_steps` counts 20 ms control intervals with at least one excursion. `first_joint_limit_step` gives the first affected interval or null. `min_margin_joint` and `min_margin_step` identify the joint and interval with the smallest margin, which can occur later. Steps and SDK joint indices start at zero. The per-joint minima are stored in `trace.npz` as `joint_margin` in radians.
 - `action_clip_fraction` measures the fraction of policy outputs outside [−1, 1] before target scaling. `action_near_limit_fraction` includes every output with an absolute value of at least 0.95. Both count individual joint commands before smoothing and target bounds.
 - `peak_speed_ratio` compares the fastest measured motion of each joint with its motor's no-load speed and reports the largest ratio. The drive loses torque in the direction of motion at that speed but can still brake. Contact and coupled motion can drive a joint faster.
 - `above_no_load_fraction` counts joint samples above their respective no-load speeds divided by all joint samples at the ends of physics steps. Inspect both the peak and the duration before considering a hardware test. The `landed` check does not enforce a velocity limit.

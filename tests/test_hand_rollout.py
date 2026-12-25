@@ -113,11 +113,19 @@ def test_roll_rejects_a_limit_violation_between_video_frames(task, axis, tmp_pat
     assert good["action_near_limit_fraction"] == pytest.approx(2999 / 3000)
     assert good["above_no_load_fraction"] == pytest.approx(1 / 20)
     assert good["joint_limit_steps"] == 0
+    assert good["first_joint_limit_step"] is None
     # Two simultaneous excursions still count as one affected control interval.
     trace["joint_margin"][30, 5:7] = np.deg2rad([-5.37, -0.1])
     bad = scoring.evaluate_trace(task, trace, 0.0)
     assert bad["min_joint_margin_deg"] == pytest.approx(-5.37)
     assert bad["joint_limit_steps"] == 1
+    assert bad["min_margin_joint_index"] == 5
+    assert bad["first_joint_limit_step"] == bad["min_margin_step"] == 30
+    trace["joint_margin"][0, 2] = -0.01
+    earlier = scoring.evaluate_trace(task, trace, 0.0)
+    assert earlier["first_joint_limit_step"] == 0
+    assert earlier["min_margin_step"] == 30
+    assert earlier["joint_limit_steps"] == 2
     index, result = recorder.save_trial_metrics(tmp_path, [bad, good])
     assert index == 1 and result["successes"] == 1
 

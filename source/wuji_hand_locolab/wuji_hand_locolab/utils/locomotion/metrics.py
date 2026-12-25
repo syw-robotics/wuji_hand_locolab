@@ -131,9 +131,14 @@ def metrics(task: str, trace: dict, speed: float) -> dict:
         )
         if "joint_margin" in t:
             margin = t["joint_margin"]
+            step, joint = np.unravel_index(margin.argmin(), margin.shape)
+            excursions = np.flatnonzero((margin < 0).any(axis=1))
             result.update(
-                min_joint_margin_deg=float(np.rad2deg(margin.min())),
-                joint_limit_steps=int((margin < 0).any(axis=1).sum()),
+                min_joint_margin_deg=float(np.rad2deg(margin[step, joint])),
+                min_margin_joint_index=int(joint),
+                min_margin_step=int(step),
+                first_joint_limit_step=int(excursions[0]) if excursions.size else None,
+                joint_limit_steps=int(excursions.size),
             )
         if "action" in t:
             magnitude = np.abs(t["action"])
