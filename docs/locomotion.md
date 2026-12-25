@@ -101,7 +101,7 @@ Use `--course` with Flat, Omni or OmniSmooth for four consecutive five-second co
 
 ### Check a ground roll
 
-Set `CHECKPOINT` to a forward-roll policy, or use `Flip-Side-WujiHand2` with a side-roll policy. Keep the corresponding `params/env.yaml` beside the checkpoint. The soft range changes both the normalized observations and the targets. Optional `actions.joint_pos.clip` bounds in radians further restrict targets before smoothing.
+Set `CHECKPOINT` to a forward-roll policy, or use `Flip-Side-WujiHand2` with a side-roll policy. Keep the corresponding `params/env.yaml` beside the checkpoint. The gallery uses Z-RL actors refined through distillation and population search in simulation. The playback settings include the 1 ms physics step and 20 ms IMU delay described above. The soft range changes both the normalized observations and the targets. Optional `actions.joint_pos.clip` bounds in radians further restrict targets before smoothing.
 
 ```bash
 python scripts/tools/record_hand_rollout.py --task Flip-Forward-WujiHand2 --checkpoint "$CHECKPOINT" \
