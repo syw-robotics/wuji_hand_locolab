@@ -6,12 +6,16 @@ Train Wuji Hand 2 to walk on its fingertips, roll across the ground, recover fro
 
 ## Hand locomotion
 
+<div align="center">
+  <video src="https://github.com/user-attachments/assets/9ff3f44a-b641-4ac8-8b24-aeee88f169a0" width="800" controls></video>
+</div>
+
+The [29-second video](docs/media/locomotion.mp4) shows nine simulation rollouts at real-time speed, from fingertip walking to recovery after a side fall. The five-finger policies receive gravity and angular velocity observations with a 20 ms delay. In the two-finger gaits, the other three fingers curl toward the palm.
+
 | Five-finger walking | Two-finger walking | Ground rolls |
 | :---: | :---: | :---: |
 | ![Hand switching from forward to reverse motion](docs/media/omni.webp)<br>Forward to reverse | ![Upright hand stepping on the index and middle fingers](docs/media/index-middle.webp)<br>Index and middle | ![Hand rolling forward and returning to fingertip support](docs/media/forward-roll.webp)<br>Forward roll |
 | ![Hand turning in place on its fingertips](docs/media/pivot.webp)<br>Turn in place | ![Upright hand stepping on the middle and ring fingers](docs/media/middle-ring.webp)<br>Middle and ring | ![Hand rolling sideways and returning to fingertip support](docs/media/side-roll.webp)<br>Side roll |
-
-These clips show trained policies in simulation at real-time speed. The five-finger examples use a 20 ms delay on gravity and angular velocity observations. In the two-finger examples, the other three fingers curl toward the palm.
 
 [More demos and all 21 locomotion tasks →](docs/locomotion.md)
 
