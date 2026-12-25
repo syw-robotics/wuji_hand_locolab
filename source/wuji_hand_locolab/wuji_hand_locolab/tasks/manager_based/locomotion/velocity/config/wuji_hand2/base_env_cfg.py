@@ -118,12 +118,12 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
         changes = []
         for section, target, fields in self._playback_fields():
             sources = configs
-            for key in section.split("."):
+            for key in filter(None, section.split(".")):
                 sources = [source.get(key) or {} for source in sources]
             for field in fields:
                 if field not in target:
                     continue
-                name = f"env.{section}.{field}"
+                name = f"env.{section}.{field}" if section else f"env.{field}"
                 if any(key == name or key.startswith(name + ".") or name.startswith(key + ".") for key in overrides):
                     continue
                 values = [source.get(field, target[field]) for source in sources]

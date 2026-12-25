@@ -64,7 +64,7 @@ Add `--export_onnx` to the play command to write the normalized actor to `export
 
 ### Control timing
 
-The simulator steps at 200 Hz. Each policy action lasts four physics steps, or 20 ms. The five-finger velocity policy reads 69 values and produces 20 joint commands in SDK order.
+By default, four 5 ms physics steps make up one 20 ms policy action. The five-finger velocity policy reads 69 values and produces 20 joint commands in SDK order.
 
 To reproduce the inertial delay used in the five-finger previews, append these four Hydra overrides to the training command. Include them at playback when using a standalone checkpoint. They delay projected gravity and angular velocity by one control step. Joint feedback and velocity commands stay current.
 
@@ -74,6 +74,14 @@ env.observations.policy.projected_gravity.delay_max_lag=1 \
 env.observations.policy.base_ang_vel.delay_min_lag=1 \
 env.observations.policy.base_ang_vel.delay_max_lag=1
 ```
+
+For ground rolls, append these overrides to the training command to update the motor torque limits every millisecond while keeping the same 50 Hz policy. Use the four observation overrides above as well to train with 20 ms of IMU delay.
+
+```bash
+env.sim.dt=0.001 env.decimation=20 env.sim.render_interval=20
+```
+
+Roll playback restores the physics step and decimation from `params/env.yaml`. Keep their product at 20 ms when testing smaller steps. A large position command can accelerate a joint through its no-load speed before the next torque update. A smaller step reduces this overshoot.
 
 ## Record a rollout
 
@@ -102,10 +110,11 @@ python scripts/tools/record_hand_rollout.py --task Flip-Forward-WujiHand2 --chec
 
 Inspect `trials.json` for the whole batch. A roll passes `landed` only if it completes one turn over the palm, settles on the fingertips and stays within the model's joint position limits. Older traces without limit measurements cannot pass this check.
 
-- `min_joint_margin_deg` is the smallest distance to either joint limit across all 20 joints. The recorder checks the initial pose and every 5 ms physics step, including the step before reset. A negative value means the joint crossed a limit.
+- `min_joint_margin_deg` is the smallest distance to either joint limit across all 20 joints. The recorder checks the initial pose and every physics step, including the step before reset. A negative value means the joint crossed a limit.
 - `joint_limit_steps` counts 20 ms control intervals with at least one excursion. The per-joint minima are stored in `trace.npz` as `joint_margin` in radians.
-- `action_clip_fraction` measures the fraction of policy outputs outside [−1, 1] before target scaling. Contact forces can move a joint past its commanded target.
-- `peak_speed_ratio` compares the fastest measured motion of each joint with its motor's no-load speed and reports the largest ratio. Passive motion can exceed this speed. Passing the position check alone does not establish hardware readiness.
+- `action_clip_fraction` measures the fraction of policy outputs outside [−1, 1] before target scaling. `action_near_limit_fraction` includes every output with an absolute value of at least 0.95. Both count individual joint commands before smoothing and target bounds.
+- `peak_speed_ratio` compares the fastest measured motion of each joint with its motor's no-load speed and reports the largest ratio. The drive loses torque in the direction of motion at that speed but can still brake. Contact and coupled motion can drive a joint faster.
+- `above_no_load_fraction` counts joint samples above their respective no-load speeds divided by all joint samples at the ends of physics steps. Inspect both the peak and the duration before considering a hardware test. The `landed` check does not enforce a velocity limit.
 
 ## Contact and tracking
 

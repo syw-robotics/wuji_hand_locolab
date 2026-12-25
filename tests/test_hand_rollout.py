@@ -104,10 +104,14 @@ def test_roll_rejects_a_limit_violation_between_video_frames(task, axis, tmp_pat
     )
     trace["action"][0, :2] = [-2.0, 2.0]
     trace["peak_speed_ratio"] = np.full((150, 20), 1.5)
+    trace["above_no_load_fraction"] = np.full((150, 20), 1 / 20)
+    trace["action"][1, :2] = [-0.95, 0.94]
     trace["joint_margin"][30, 5] = 0.0
     good = scoring.evaluate_trace(task, trace, 0.0)
     assert good["action_clip_fraction"] == pytest.approx(2 / 3000)
     assert good["peak_speed_ratio"] == 1.5
+    assert good["action_near_limit_fraction"] == pytest.approx(2999 / 3000)
+    assert good["above_no_load_fraction"] == pytest.approx(1 / 20)
     assert good["joint_limit_steps"] == 0
     # Two simultaneous excursions still count as one affected control interval.
     trace["joint_margin"][30, 5:7] = np.deg2rad([-5.37, -0.1])

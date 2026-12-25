@@ -166,6 +166,23 @@ def test_omni_uses_full_ranges_without_overwriting_the_flat_curriculum():
         assert (cfg.curriculum is not None) == scheduled
 
 
+@pytest.mark.parametrize("direction", ["Forward", "Side"])
+def test_roll_playback_restores_motor_update_rate(tmp_path, direction):
+    from isaaclab.utils.io import dump_yaml
+
+    task = f"Flip-{direction}-WujiHand2-Play"
+    cfg, _ = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
+    checkpoint = tmp_path / "model.pt"
+    saved = {"decimation": 20, "sim": {"dt": 0.001, "render_interval": 20}}
+    dump_yaml(str(tmp_path / "params/env.yaml"), saved)
+    cfg.restore_checkpoint(checkpoint, [], for_play=True)
+    assert cfg.sim.dt == 0.001 and cfg.sim.render_interval == cfg.decimation == 20
+    assert cfg.decimation * cfg.sim.dt == pytest.approx(0.02)
+    cfg.decimation, cfg.sim.dt = 40, 0.0005
+    cfg.restore_checkpoint(checkpoint, ["env.decimation=40", "env.sim.dt=0.0005"], for_play=True)
+    assert cfg.decimation == 40 and cfg.sim.dt == 0.0005
+
+
 def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path):
     from isaaclab.utils.io import dump_yaml
 

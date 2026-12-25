@@ -142,12 +142,14 @@ def simulate(env, policy, steps: int, course: np.ndarray | None = None) -> list[
             if limits is not None:
                 layout["joint_margin"] = layout["joints"]
                 layout["peak_speed_ratio"] = layout["joints"]
+                layout["above_no_load_fraction"] = layout["joints"]
             # Copy the live simulation views into one device buffer. Transfer only after the rollout.
             samples = fields["position"].new_empty((steps, env.num_envs, sum(layout.values())))
         torch.cat(tuple(fields.values()), dim=1, out=samples[step, :, :width])
         obs, _, done, info = env.step(action)
         if limits is not None:
-            torch.cat((limits.margin, limits.peak_speed_ratio), dim=1, out=samples[step, :, width:])
+            diagnostics = (limits.margin, limits.peak_speed_ratio, limits.above_no_load / raw.cfg.decimation)
+            torch.cat(diagnostics, dim=1, out=samples[step, :, width:])
         policy.reset(done)
         ends[step, :, 0].copy_(done)
         ends[step, :, 1].copy_(info["time_outs"])

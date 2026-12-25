@@ -14,6 +14,7 @@ gaits, ``nonfoot`` is the peak total ground load [N] on other links over a contr
 For rolls, ``joint_margin`` holds each joint's minimum signed distance [rad] to either physical
 limit during that control step. Negative values indicate an excursion beyond the model range.
 ``peak_speed_ratio`` is the peak absolute speed divided by the motor's no-load speed, per joint and interval.
+``above_no_load_fraction`` counts the fraction of physics steps above that speed within each interval.
 """
 
 from __future__ import annotations
@@ -135,9 +136,13 @@ def metrics(task: str, trace: dict, speed: float) -> dict:
                 joint_limit_steps=int((margin < 0).any(axis=1).sum()),
             )
         if "action" in t:
-            result["action_clip_fraction"] = float((np.abs(t["action"]) > 1.0).mean())
+            magnitude = np.abs(t["action"])
+            result["action_clip_fraction"] = float((magnitude > 1.0).mean())
+            result["action_near_limit_fraction"] = float((magnitude >= 0.95).mean())
         if "peak_speed_ratio" in t:
             result["peak_speed_ratio"] = float(t["peak_speed_ratio"].max())
+        if "above_no_load_fraction" in t:
+            result["above_no_load_fraction"] = float(t["above_no_load_fraction"].mean())
     return result
 
 

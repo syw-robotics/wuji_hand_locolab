@@ -54,12 +54,16 @@ class RollJointLimits(RecorderTerm):
         """Include the initial pose even if the first action moves the joint back into range."""
         self.margin = self._clearance()
         self.peak_speed_ratio = self._speed_ratio()
+        self.above_no_load = torch.zeros_like(self.peak_speed_ratio)
         return None, None
 
     def record_post_physics_decimation_step(self):
         """Update before auto-reset so a brief impact cannot disappear between two video frames."""
         self.margin = self.margin.minimum(self._clearance())
-        self.peak_speed_ratio = self.peak_speed_ratio.maximum(self._speed_ratio())
+        speed = self._speed_ratio()
+        self.peak_speed_ratio = self.peak_speed_ratio.maximum(speed)
+        # Each completed physics step contributes once, excluding the shared interval boundary.
+        self.above_no_load.add_(speed > 1.0)
         return None, None
 
     def _clearance(self):

@@ -27,6 +27,12 @@ class WujiHand2FlipEnvCfg(FreeHandEnvCfg):
         self.episode_length_s = 3.0
         self.events.push_robot = None
 
+    def _playback_fields(self):
+        """Reproduce the torque-speed update rate as well as the policy clock."""
+        yield from super()._playback_fields()
+        yield "", vars(self), ("decimation",)
+        yield "sim", vars(self.sim), ("dt", "render_interval")
+
 
 @configclass
 class WujiHand2FlipEnvCfg_PLAY(HandPlayMixin, WujiHand2FlipEnvCfg):
