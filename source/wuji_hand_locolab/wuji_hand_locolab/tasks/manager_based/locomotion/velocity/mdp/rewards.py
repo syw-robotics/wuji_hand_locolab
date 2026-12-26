@@ -469,3 +469,9 @@ class FiveFingerSupport(ManagerTermBase):
         gait = score.mean(1) + score.amin(1) - 0.6 * overdue.sum(1) - 0.4 * overdue.amax(1)
         stance = supported.float().mean(1) + supported.all(1).float()
         return torch.where(moving[:, 0], gait, stance)
+
+
+def forward_speed(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg, speed: float) -> torch.Tensor:
+    """Cap forward credit at target speed and charge the full cost of backing up."""
+    velocity = env.scene[asset_cfg.name].data.root_lin_vel_w.torch
+    return (velocity[:, 0].clamp(max=speed) - velocity[:, 1].abs().clamp(max=speed)) / speed

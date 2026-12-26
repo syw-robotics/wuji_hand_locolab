@@ -22,7 +22,7 @@ class ActionsCfg:
         joint_names=JOINT_NAMES,
         preserve_order=True,
         scale=0.5,
-        alpha=0.5,
+        alpha=0.32,
     )
 
 

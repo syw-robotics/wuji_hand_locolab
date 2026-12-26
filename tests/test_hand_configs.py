@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 
 from isaaclab_tasks.utils.hydra import resolve_task_config
-from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
 
 import locolab.tasks  # noqa: F401
 from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
@@ -19,13 +18,12 @@ from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_
 from wuji_hand_locolab.utils.locomotion.rollout import command_course, load_command_course, registered_tasks
 
 
-@pytest.mark.parametrize("variant,alpha", [("Forward", 0.25), ("Omni", 0.32)])
 @pytest.mark.parametrize("suffix", ["", "-Play"])
-def test_walking_action_filter(variant, alpha, suffix):
-    task = f"Velocity-{variant}-WujiHand2{suffix}"
+def test_walking_action_filter(suffix):
+    task = f"Velocity-Omni-WujiHand2{suffix}"
     env, runner = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
-    assert runner.experiment_name == f"wuji_hand2_{variant.lower()}"
-    assert env.actions.joint_pos.alpha == alpha
+    assert runner.experiment_name == "wuji_hand2_omni"
+    assert env.actions.joint_pos.alpha == 0.32
     assert env.actions.joint_pos.joint_names == JOINT_NAMES
     assert env.rewards.joint_acc.func is loco_mdp.joint_acc_l2
     assert env.rewards.smoothness.func is loco_mdp.action_smoothness_l2
@@ -57,31 +55,25 @@ def test_native_zrl_registration(task, suffix):
     assert runner.algorithm.optimizer == "adam"
     assert not runner.algorithm.symmetry_augmentation
     assert runner.num_steps_per_env % runner.algorithm.num_mini_batches == 0
-    if "-High" in task:
-        assert env.pair == task.split("-")[2]
-        assert env.rewards.clearance.weight == -95.0
-        assert env.rewards.smooth_twist.params["planar_std"] == 0.04
 
 
-def test_play_resolves_only_its_own_experiment():
-
-    ids = [
-        name
-        for name in gym.registry
-        if name.endswith("-WujiHand2") and name.startswith(("Velocity-", "Flip-", "Recovery-"))
-    ]
-    assert len(ids) == 19
-    assert sorted(ids) == registered_tasks()
-    key = "z_rl_cfg_entry_point"
-    dirs = {load_cfg_from_registry(task, key).experiment_name for task in ids}
-    assert len(dirs) == len(ids)
-    for task in ids:
+def test_locomotion_registry_contains_only_training_objectives():
+    tasks = {
+        "Velocity-Omni-WujiHand2",
+        "Velocity-Biped-WujiHand2",
+        "Flip-WujiHand2",
+        "Jump-WujiHand2",
+        "Balance-WujiHand2",
+        "Push-Cube-WujiHand2",
+        "Recovery-Side-WujiHand2",
+    }
+    assert set(registered_tasks()) == tasks
+    prefix = "wuji_hand_locolab.tasks.manager_based.locomotion."
+    ids = {spec.id for spec in gym.registry.values() if str(spec.kwargs.get("env_cfg_entry_point")).startswith(prefix)}
+    assert ids == tasks | {task + "-Play" for task in tasks}
+    for task in tasks:
+        key = "z_rl_cfg_entry_point"
         assert gym.spec(task).kwargs[key] == gym.spec(task + "-Play").kwargs[key]
-        for task_id in (task, task + "-Play"):
-            entries = gym.spec(task_id).kwargs
-            assert entries["env_cfg_entry_point"].startswith("wuji_hand_locolab.tasks.manager_based.locomotion.")
-            assert entries[key].startswith("wuji_hand_locolab.tasks.manager_based.locomotion.")
-    assert "wuji_hand2_cube_reorient" not in dirs
 
 
 @pytest.mark.parametrize("play", [False, True])
@@ -101,32 +93,6 @@ def test_cube_still_resolves_with_a_fixed_hand_after_locomotion(play):
     assert not xml.findall(".//freejoint")
 
 
-@pytest.mark.parametrize(
-    "mode,twist",
-    [
-        ("Forward", (0.12, 0.0, 0.0)),
-        ("Backward", (-0.09, 0.0, 0.0)),
-        ("Strafe", (0.0, 0.08, 0.0)),
-        ("Pivot", (0.0, 0.0, 0.42)),
-        ("Arc", (0.10, 0.0, 0.38)),
-    ],
-)
-def test_specialist_commands(mode, twist):
-    task = f"Velocity-{mode}-WujiHand2"
-    for suffix in ("", "-Play"):
-        env, agent = resolve_task_config(task + suffix, "z_rl_cfg_entry_point", overrides=[])
-        env.validate()
-        runner = agent.to_dict()
-        assert runner["algorithm"]["learning_rate"] == 3.0e-4
-        assert runner["max_iterations"] == 6001
-        assert runner["actor"]["distribution_cfg"]["class_name"] == "GaussianDistribution"
-        assert "stochastic" not in runner["actor"]
-        assert env.curriculum is None
-        assert env.commands.twist.rel_standing_envs == 0.0
-        ranges = env.commands.twist.ranges
-        assert [ranges.lin_vel_x, ranges.lin_vel_y, ranges.ang_vel_z] == [(v, v) for v in twist]
-
-
 @pytest.mark.parametrize("suffix", ["", "-Play"])
 def test_recovery_reset(suffix):
     task = "Recovery-Side-WujiHand2"
@@ -134,6 +100,61 @@ def test_recovery_reset(suffix):
     cfg.validate()
     assert cfg.events.reset_base.params["pose_range"]["roll"] == (1.75, 1.95)
     assert cfg.actions.joint_pos.no_load_speed is not None
+
+
+@pytest.mark.parametrize(
+    "overrides,forward,yaw,directory",
+    [([], 0.0, 0.0, "jump"), (["presets=long"], 0.7, 0.0, "long_jump"), (["presets=turn"], 0.0, 7.0, "jump_turn")],
+)
+@pytest.mark.parametrize("suffix", ["", "-Play"])
+def test_jump_targets_and_checkpoint_isolation(overrides, forward, yaw, directory, suffix, tmp_path):
+    from isaaclab.utils.io import dump_yaml
+
+    cfg, runner = resolve_task_config(f"Jump-WujiHand2{suffix}", "z_rl_cfg_entry_point", overrides=overrides)
+    cfg.validate()
+    assert runner.experiment_name == f"wuji_hand2_{directory}"
+    assert cfg.rewards.launch.params == {
+        "forward": forward,
+        "yaw": yaw,
+        "progress": 4.0 if forward else 0.0,
+        "heading_only": True,
+    }
+    assert not cfg.rewards.flight.params["require_flight"]
+    assert cfg.terminations.unsupported is None
+    assert cfg.terminations.palm_contact is not None
+    assert cfg.scene.ground_contact.prim_path.endswith("/r_.*")
+    assert getattr(cfg.events, "push_robot", None) is None
+    assert len(cfg.actions.joint_pos.no_load_speed) == 20
+    saved = {"rewards": {"launch": {"params": {"forward": 99.0, "yaw": yaw}}}}
+    dump_yaml(str(tmp_path / "params/env.yaml"), saved)
+    with pytest.raises(ValueError, match="jump target"):
+        cfg.restore_checkpoint(tmp_path / "model.pt", overrides, for_play=bool(suffix))
+
+
+@pytest.mark.parametrize("suffix", ["", "-Play"])
+def test_push_reuses_cube_and_resets_it_each_episode(suffix):
+    from wuji_hand_locolab.assets.objects.cube.cube import REORIENT_CUBE_CFG
+    from wuji_hand_locolab.tasks.manager_based.manipulation.reorient.mdp.observations import object_pos_b
+
+    cfg, runner = resolve_task_config(f"Push-Cube-WujiHand2{suffix}", "z_rl_cfg_entry_point", overrides=[])
+    assert runner.experiment_name == "wuji_hand2_push_cube"
+    assert cfg.scene.object.spawn.usd_path == REORIENT_CUBE_CFG.spawn.usd_path
+    assert cfg.events.reset_object.params["asset_cfg"].name == "object"
+    assert cfg.observations.policy.cube.func is cfg.observations.critic.cube.func is object_pos_b
+    assert cfg.rewards.cube_speed.params["asset_cfg"].name == "object"
+    assert cfg.rewards.dof_pos_limits.weight == -30.0
+    assert cfg.rewards.action_l2.weight == -0.2
+    assert cfg.commands.twist.ranges.lin_vel_x == (0.14, 0.14)
+    assert cfg.curriculum is None
+
+
+@pytest.mark.parametrize(
+    "task,override", [("Velocity-Biped", "env.pair=MR"), ("Flip", "env.rewards.flip_rate.params.axis=0")]
+)
+def test_inconsistent_late_overrides_cannot_change_a_single_selector(task, override):
+    with pytest.raises(ValueError, match="presets="):
+        cfg, _ = resolve_task_config(f"{task}-WujiHand2", "z_rl_cfg_entry_point", overrides=[override])
+        cfg.validate()
 
 
 def test_course_is_reproducible():
@@ -145,21 +166,25 @@ def test_course_is_reproducible():
     assert not np.array_equal(a, command_course(256, 42))
 
 
-def test_omni_uses_full_ranges_without_overwriting_the_flat_curriculum():
-    for name, speed, scheduled in (("Omni", 0.24, False), ("Flat", 0.18, True)):
-        cfg, _ = resolve_task_config(f"Velocity-{name}-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
+def test_omni_curriculum_is_optional():
+    for overrides in ([], ["presets=staged"], []):
+        cfg, runner = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=overrides)
         cfg.validate()
-        assert cfg.commands.twist.ranges.lin_vel_x[1] == speed
+        assert runner.experiment_name == "wuji_hand2_omni"
+        assert runner.max_iterations == 10001
+        assert cfg.commands.twist.ranges.lin_vel_x == (-0.18, 0.24)
         assert cfg.commands.twist.rel_standing_envs == 0.15
-        assert (cfg.curriculum is not None) == scheduled
+        assert (cfg.curriculum is not None) == bool(overrides)
+        if overrides:
+            assert cfg.curriculum.command_vel.params["stages"][0]["lin_vel_x"] == (-0.12, 0.18)
 
 
 @pytest.mark.parametrize("direction", ["Forward", "Side"])
 def test_roll_playback_restores_motor_update_rate(tmp_path, direction):
     from isaaclab.utils.io import dump_yaml
 
-    task = f"Flip-{direction}-WujiHand2-Play"
-    cfg, _ = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
+    task = "Flip-WujiHand2-Play"
+    cfg, _ = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[f"presets={direction.lower()}"])
     checkpoint = tmp_path / "model.pt"
     saved = {"decimation": 20, "sim": {"dt": 0.001, "render_interval": 20}}
     dump_yaml(str(tmp_path / "params/env.yaml"), saved)
@@ -169,6 +194,13 @@ def test_roll_playback_restores_motor_update_rate(tmp_path, direction):
     cfg.decimation, cfg.sim.dt = 40, 0.0005
     cfg.restore_checkpoint(checkpoint, ["env.decimation=40", "env.sim.dt=0.0005"], for_play=True)
     assert cfg.decimation == 40 and cfg.sim.dt == 0.0005
+    cfg.rewards.cross_rate_l2 = None
+    cfg.validate_config()
+    wrong_axis = 1 - cfg.rewards.flip_rate.params["axis"]
+    saved["rewards"] = {"flip_rate": {"params": {"axis": wrong_axis}}}
+    dump_yaml(str(tmp_path / "params/env.yaml"), saved)
+    with pytest.raises(ValueError, match="roll axis"):
+        cfg.restore_checkpoint(checkpoint, [], for_play=True)
 
 
 def test_bundled_walking_demo():
@@ -241,7 +273,9 @@ def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path
 def test_cannot_mix_checkpoints_with_different_action_settings(tmp_path):
     from isaaclab.utils.io import dump_yaml
 
-    cfg, _ = resolve_task_config("Velocity-Flat-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
+    cfg, _ = resolve_task_config(
+        "Velocity-Omni-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=["env.actions.joint_pos.alpha=0.5"]
+    )
     checkpoints = [tmp_path / run / "model.pt" for run in ("first", "second")]
     for checkpoint, alpha in zip(checkpoints, (0.1, 0.2), strict=True):
         dump_yaml(str(checkpoint.parent / "params/env.yaml"), {"actions": {"joint_pos": {"alpha": alpha}}})
@@ -254,7 +288,7 @@ def test_cannot_mix_checkpoints_with_different_action_settings(tmp_path):
 def test_biped_play_restores_the_clock_for_the_matching_pair(tmp_path):
     from isaaclab.utils.io import dump_yaml
 
-    cfg, _ = resolve_task_config("Velocity-Biped-MR-Curl-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
+    cfg, _ = resolve_task_config("Velocity-Biped-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=["presets=mr"])
     checkpoint = tmp_path / "model.pt"
     assert cfg.restore_checkpoint(checkpoint, [], for_play=True) == {"actor": True, "iteration": True}
     clock = {"params": {"period": 0.28}}
@@ -275,7 +309,7 @@ def test_biped_play_restores_the_clock_for_the_matching_pair(tmp_path):
 
 @pytest.mark.parametrize(
     "task",
-    ["Reorient-Cube", "Velocity-Omni", "Velocity-Biped-MR", "Flip-Forward", "Recovery-Side"],
+    ["Reorient-Cube", "Velocity-Omni", "Velocity-Biped", "Flip", "Recovery-Side", "Jump", "Balance", "Push-Cube"],
 )
 def test_play_exports_only_the_cube_with_the_reorientation_adapter(task, tmp_path, monkeypatch):
     from types import SimpleNamespace
@@ -294,3 +328,29 @@ def test_play_exports_only_the_cube_with_the_reorientation_adapter(task, tmp_pat
     selected, unused = (cube, actor) if task == "Reorient-Cube" else (actor, cube)
     selected.assert_called_once_with(env, path, 1.0)
     unused.assert_not_called()
+
+
+@pytest.mark.parametrize("motion", ["dip", "sway", "wave"])
+@pytest.mark.parametrize("suffix", ["", "-Play"])
+def test_balance_presets(motion, suffix, tmp_path):
+    from isaaclab.utils.io import dump_yaml
+
+    overrides = [] if motion == "dip" else [f"presets={motion}"]
+    cfg, runner = resolve_task_config(f"Balance-WujiHand2{suffix}", "z_rl_cfg_entry_point", overrides=overrides)
+    assert cfg.rewards.tracking.params["motion"] == motion
+    assert runner.experiment_name == f"wuji_hand2_{motion}"
+    assert cfg.terminations.palm_contact and cfg.terminations.unsupported
+    saved = {"rewards": {"tracking": {"params": {"motion": "unknown"}}}}
+    dump_yaml(str(tmp_path / "params/env.yaml"), saved)
+    with pytest.raises(ValueError, match="balance motion"):
+        cfg.restore_checkpoint(tmp_path / "model.pt", overrides, for_play=bool(suffix))
+
+
+@pytest.mark.parametrize("task", ["Velocity-Omni", "Velocity-Biped", "Push-Cube"])
+def test_velocity_playback_restores_control_timing(tmp_path, task):
+    from isaaclab.utils.io import dump_yaml
+
+    cfg, _ = resolve_task_config(f"{task}-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
+    dump_yaml(str(tmp_path / "params/env.yaml"), {"decimation": 8, "sim": {"dt": 0.0025, "render_interval": 8}})
+    cfg.restore_checkpoint(tmp_path / "model.pt", [], for_play=True)
+    assert cfg.sim.dt == 0.0025 and cfg.sim.render_interval == cfg.decimation == 8

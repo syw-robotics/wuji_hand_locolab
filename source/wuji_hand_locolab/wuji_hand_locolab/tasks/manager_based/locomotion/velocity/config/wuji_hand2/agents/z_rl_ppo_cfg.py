@@ -10,6 +10,8 @@ from z_rl.adaptor.isaaclab import ZRlMLPModelCfg, ZRlOnPolicyRunnerCfg, ZRlPpoAl
 
 from isaaclab.utils import configclass
 
+from isaaclab_tasks.utils.hydra import preset
+
 
 @configclass
 class WujiHand2LocoPPORunnerCfg(ZRlOnPolicyRunnerCfg):
@@ -19,7 +21,6 @@ class WujiHand2LocoPPORunnerCfg(ZRlOnPolicyRunnerCfg):
     num_steps_per_env = 32
     max_iterations = 10000
     save_interval = 500
-    experiment_name = "wuji_hand2_velocity"
     run_name = "wh120_hand_loco"
     obs_groups = {"actor": ["policy"], "critic": ["critic"]}
     actor = ZRlMLPModelCfg(
@@ -48,10 +49,9 @@ class WujiHand2LocoPPORunnerCfg(ZRlOnPolicyRunnerCfg):
 
 
 @configclass
-class WujiHand2ManeuverPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
-    """Shorter training for one maneuver. The policy interface and networks match the flat task."""
-
-    max_iterations = 6001
+class WujiHand2OmniPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
+    experiment_name = "wuji_hand2_omni"
+    max_iterations = 10001
     save_interval = 200
 
 
@@ -59,9 +59,10 @@ class WujiHand2ManeuverPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
 class WujiHand2BipedPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
     """PPO for two-finger walking, with more exploration and a learning rate that adapts to the KL divergence."""
 
+    experiment_name = preset(default="wuji_hand2_biped_im", im="wuji_hand2_biped_im", mr="wuji_hand2_biped_mr")
     run_name = "biped"
     num_steps_per_env = 24
-    max_iterations = 6000
+    max_iterations = 4001
     save_interval = 200
 
     def __post_init__(self) -> None:
@@ -73,78 +74,15 @@ class WujiHand2BipedPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
 
 
 @configclass
-class WujiHand2ForwardPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
-    experiment_name = "wuji_hand2_forward"
+class WujiHand2PushPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
+    """Move a cube along the ground while walking on the fingertips."""
 
+    experiment_name = "wuji_hand2_push_cube"
+    run_name = "push_cube"
+    num_steps_per_env = 24
+    max_iterations = 101
+    save_interval = 100
 
-@configclass
-class WujiHand2BackwardPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
-    experiment_name = "wuji_hand2_backward"
-
-
-@configclass
-class WujiHand2StrafePPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
-    experiment_name = "wuji_hand2_strafe"
-
-
-@configclass
-class WujiHand2PivotPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
-    experiment_name = "wuji_hand2_pivot"
-
-
-@configclass
-class WujiHand2ArcPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
-    experiment_name = "wuji_hand2_arc"
-
-
-@configclass
-class WujiHand2OmniPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
-    experiment_name = "wuji_hand2_omni"
-    max_iterations = 10001
-
-
-@configclass
-class WujiHand2IndexMiddlePPORunnerCfg(WujiHand2BipedPPORunnerCfg):
-    experiment_name = "wuji_hand2_biped_im"
-
-
-@configclass
-class WujiHand2MiddleRingPPORunnerCfg(WujiHand2BipedPPORunnerCfg):
-    experiment_name = "wuji_hand2_biped_mr"
-
-
-@configclass
-class WujiHand2IndexMiddleHighPPORunnerCfg(WujiHand2BipedPPORunnerCfg):
-    experiment_name = "wuji_hand2_biped_im_high"
-    max_iterations = 4001
-
-
-@configclass
-class WujiHand2MiddleRingHighPPORunnerCfg(WujiHand2BipedPPORunnerCfg):
-    experiment_name = "wuji_hand2_biped_mr_high"
-    max_iterations = 4001
-
-
-@configclass
-class WujiHand2IndexMiddleCurlPPORunnerCfg(WujiHand2IndexMiddlePPORunnerCfg):
-    experiment_name = "wuji_hand2_biped_im_curl"
-
-
-@configclass
-class WujiHand2MiddleRingCurlPPORunnerCfg(WujiHand2MiddleRingPPORunnerCfg):
-    experiment_name = "wuji_hand2_biped_mr_curl"
-
-
-@configclass
-class WujiHand2IndexMiddleHighCurlPPORunnerCfg(WujiHand2IndexMiddleHighPPORunnerCfg):
-    experiment_name = "wuji_hand2_biped_im_high_curl"
-
-
-@configclass
-class WujiHand2MiddleRingHighCurlPPORunnerCfg(WujiHand2MiddleRingHighPPORunnerCfg):
-    experiment_name = "wuji_hand2_biped_mr_high_curl"
-
-
-@configclass
-class WujiHand2FiveFingerPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
-    experiment_name = "wuji_hand2_five_finger"
+    def __post_init__(self) -> None:
+        self.actor.distribution_cfg.init_std = 0.4
+        self.algorithm.num_mini_batches = 4

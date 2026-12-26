@@ -7,6 +7,8 @@ from isaaclab.assets import ArticulationCfg
 from isaaclab.sensors import ContactSensorCfg, FrameTransformerCfg
 from isaaclab.utils import configclass
 
+from isaaclab_tasks.utils import PresetCfg
+
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import (
     HAND2_JOINT_SDK_NAMES,
     HAND2_POSITION_SCALE,
@@ -65,15 +67,10 @@ class BipedSceneCfg(HandSceneCfg):
 
 @configclass
 class WujiHand2BipedEnvCfg(HandBaseEnvCfg):
-    """Walk along local +Y on two alternating fingers.
+    """Alternate two supporting digits while keeping the other three curled."""
 
-    Set the finger pair and curl mode at construction. They determine the reset pose, contact selectors and action
-    scales before Hydra applies overrides.
-    """
-
-    curriculum: CurlCurriculumCfg | None = None
+    curriculum: CurlCurriculumCfg = CurlCurriculumCfg()
     pair: str = "IM"
-    curled: bool = False
 
     scene: BipedSceneCfg = BipedSceneCfg(num_envs=4096)
     observations: BipedObservationsCfg = BipedObservationsCfg()
@@ -88,16 +85,11 @@ class WujiHand2BipedEnvCfg(HandBaseEnvCfg):
         self.episode_length_s = 20.0
         self.scene.robot.init_state = biped_pose(self.pair)
         feet, other, distal, arms = pair_selectors(self.pair)
-        if self.curled:
-            self.curriculum = CurlCurriculumCfg()
-            # Derive residuals from the native drives on every config copy. Only the three free digits shrink.
-            scale = HAND2_POSITION_SCALE.copy()
-            for name in arms.joint_names:
-                scale[name] *= 0.04
-            self.actions.joint_pos.scale = scale
-            self.rewards.twist_error.weight = -0.7
-            self.rewards.arm_speed.weight = -0.08
-            self.rewards.arms.weight = -3.0
+        # Start from the drive scales on every config copy to avoid shrinking the free fingers twice.
+        scale = HAND2_POSITION_SCALE.copy()
+        for name in arms.joint_names:
+            scale[name] *= 0.04
+        self.actions.joint_pos.scale = scale
         self.observations.critic.load.params["sensor_cfg"] = feet
         self.rewards.gait.params["sensor_cfg"] = feet.copy()
         self.rewards.clearance.params["tip_indices"] = FINGER_PAIRS[self.pair]
@@ -111,6 +103,11 @@ class WujiHand2BipedEnvCfg(HandBaseEnvCfg):
         self.rewards.landing.params = {"sensor_cfg": feet.copy()}
         self.terminations.nonfoot.params["sensor_cfg"] = other
 
+    def validate_config(self) -> None:
+        """Reject a late scalar override that would leave the stance and selectors on the original pair."""
+        if FINGER_PAIRS.get(self.pair) != self.rewards.clearance.params["tip_indices"]:
+            raise ValueError("Select the support digits with presets=im or presets=mr.")
+
     def _playback_fields(self):
         """Keep the actor, critic and both gait rewards on the clock used in training."""
         yield from super()._playback_fields()
@@ -120,106 +117,27 @@ class WujiHand2BipedEnvCfg(HandBaseEnvCfg):
         yield "rewards.clearance.params", self.rewards.clearance.params, ("period",)
 
     def configure_play(self) -> None:
-        """Drop the curriculum as well, so curled variants play with their final action scales."""
+        """Keep the final action scales during playback."""
         super().configure_play()
         self.curriculum = None
 
 
 @configclass
-class WujiHand2IndexMiddleEnvCfg(WujiHand2BipedEnvCfg):
-    pair: str = "IM"
-
-
-@configclass
-class WujiHand2IndexMiddleEnvCfg_PLAY(HandPlayMixin, WujiHand2IndexMiddleEnvCfg):
+class WujiHand2BipedEnvCfg_PLAY(HandPlayMixin, WujiHand2BipedEnvCfg):
     pass
 
 
 @configclass
-class WujiHand2MiddleRingEnvCfg(WujiHand2BipedEnvCfg):
-    pair: str = "MR"
+class WujiHand2BipedPresets(PresetCfg):
+    """Select a complete stance so the reset pose, contacts and action scales always agree."""
+
+    im = WujiHand2BipedEnvCfg(pair="IM")
+    mr = WujiHand2BipedEnvCfg(pair="MR")
+    default = im
 
 
 @configclass
-class WujiHand2MiddleRingEnvCfg_PLAY(HandPlayMixin, WujiHand2MiddleRingEnvCfg):
-    pass
-
-
-@configclass
-class WujiHand2HighStepEnvCfg(WujiHand2BipedEnvCfg):
-    """Increase swing clearance while limiting wrist motion and motion of the three unused fingers."""
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        self.rewards.smooth_twist.weight = 1.3
-        self.rewards.smooth_twist.params.update(planar_std=0.04, yaw_std=0.12)
-        if not self.curled:
-            self.rewards.arm_speed.weight = -0.007
-            self.rewards.arms.weight = -1.6
-        self.rewards.joint_acc.weight = -1.2e-6
-        self.rewards.smoothness.weight = -0.011
-        self.rewards.action_rate_l2.weight = -0.034
-        self.rewards.tilt.weight = -3.0
-        self.rewards.gait.weight = 0.85
-        self.rewards.clearance.weight = -95.0
-        self.rewards.slip.weight = -1.25
-
-
-@configclass
-class WujiHand2IndexMiddleHighEnvCfg(WujiHand2HighStepEnvCfg):
-    pair: str = "IM"
-
-
-@configclass
-class WujiHand2IndexMiddleHighEnvCfg_PLAY(HandPlayMixin, WujiHand2IndexMiddleHighEnvCfg):
-    pass
-
-
-@configclass
-class WujiHand2MiddleRingHighEnvCfg(WujiHand2HighStepEnvCfg):
-    pair: str = "MR"
-
-
-@configclass
-class WujiHand2MiddleRingHighEnvCfg_PLAY(HandPlayMixin, WujiHand2MiddleRingHighEnvCfg):
-    pass
-
-
-@configclass
-class WujiHand2IndexMiddleCurlEnvCfg(WujiHand2IndexMiddleEnvCfg):
-    curled: bool = True
-
-
-@configclass
-class WujiHand2IndexMiddleCurlEnvCfg_PLAY(HandPlayMixin, WujiHand2IndexMiddleCurlEnvCfg):
-    pass
-
-
-@configclass
-class WujiHand2MiddleRingCurlEnvCfg(WujiHand2MiddleRingEnvCfg):
-    curled: bool = True
-
-
-@configclass
-class WujiHand2MiddleRingCurlEnvCfg_PLAY(HandPlayMixin, WujiHand2MiddleRingCurlEnvCfg):
-    pass
-
-
-@configclass
-class WujiHand2IndexMiddleHighCurlEnvCfg(WujiHand2IndexMiddleHighEnvCfg):
-    curled: bool = True
-
-
-@configclass
-class WujiHand2IndexMiddleHighCurlEnvCfg_PLAY(HandPlayMixin, WujiHand2IndexMiddleHighCurlEnvCfg):
-    pass
-
-
-@configclass
-class WujiHand2MiddleRingHighCurlEnvCfg(WujiHand2MiddleRingHighEnvCfg):
-    curled: bool = True
-
-
-@configclass
-class WujiHand2MiddleRingHighCurlEnvCfg_PLAY(HandPlayMixin, WujiHand2MiddleRingHighCurlEnvCfg):
-    pass
+class WujiHand2BipedPresets_PLAY(PresetCfg):
+    im = WujiHand2BipedEnvCfg_PLAY(pair="IM")
+    mr = WujiHand2BipedEnvCfg_PLAY(pair="MR")
+    default = im

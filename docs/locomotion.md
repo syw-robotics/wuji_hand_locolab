@@ -2,65 +2,59 @@
 
 [Install the extension](../README.md#installation) · [Choose a task](#task-catalog) · [Train and play](#train-and-play) · [Record a rollout](#record-a-rollout) · [Measure contact](#contact-and-tracking)
 
-| Reverse walking | Lateral walking | Recovery from a side fall |
-| :---: | :---: | :---: |
-| ![Hand walking backward](media/reverse.webp) | ![Hand stepping sideways](media/strafe.webp) | ![Hand returning to fingertip support from its side](media/recovery.webp) |
-
-The [simulation gallery](../README.md#simulation-gallery) shows omnidirectional walking, turns, both high-step gaits with curled fingers and both ground rolls. Walking policies follow velocity commands. The roll and recovery policies start from a task-specific pose.
-
 ## Task catalog
 
-Pass one of the following IDs to the Z-RL scripts. LocoLab registers a matching `-Play` environment for each task and selects it during playback.
+See the [simulation gallery](../README.md#simulation-gallery) and [checkpoint evaluations](evaluation.md) for the policies behind the clips.
 
-### Five-finger walking
+Each task has one training ID and a matching LocoLab `-Play` environment. Pass the same `presets=` choice to training, playback and recording. The first choice in each row is the default.
 
-| Task ID | Motion |
-| --- | --- |
-| `Velocity-Flat-WujiHand2` | Expand the command range in three curriculum stages |
-| `Velocity-Forward-WujiHand2` | Walk forward at a target of 0.12 m/s |
-| `Velocity-Backward-WujiHand2` | Walk backward at 0.09 m/s |
-| `Velocity-Strafe-WujiHand2` | Move laterally at 0.08 m/s |
-| `Velocity-Pivot-WujiHand2` | Turn in place at 0.42 rad/s |
-| `Velocity-Arc-WujiHand2` | Combine 0.10 m/s forward motion with 0.38 rad/s yaw |
-| `Velocity-FiveFinger-WujiHand2` | Repeatedly load and release each fingertip |
-| `Velocity-Omni-WujiHand2` | Follow changing planar, yaw and stop commands |
-
-Forward and Omni use action filtering and penalize abrupt changes in joint motion. Adjust the filter with `env.actions.joint_pos.alpha` in the training command. Smaller values give more weight to the previous target.
-
-### Upright two-finger walking
-
-IM uses the index and middle fingers. MR uses the middle and ring fingers. High steps increase swing clearance. Curl variants reduce the motion of the three unused fingers. Select the pair and curl mode through the task ID so the reset pose, contact sensors and action scales agree.
-
-| Gait | Index and middle | Middle and ring |
+| Training ID | Objective | Presets |
 | --- | --- | --- |
-| Standard | `Velocity-Biped-IM-WujiHand2` | `Velocity-Biped-MR-WujiHand2` |
-| High step | `Velocity-Biped-IM-High-WujiHand2` | `Velocity-Biped-MR-High-WujiHand2` |
-| Curled | `Velocity-Biped-IM-Curl-WujiHand2` | `Velocity-Biped-MR-Curl-WujiHand2` |
-| High step, curled | `Velocity-Biped-IM-High-Curl-WujiHand2` | `Velocity-Biped-MR-High-Curl-WujiHand2` |
+| `Velocity-Omni-WujiHand2` | Track body-frame velocity on five fingertips | Full range by default, `staged` for a three-stage curriculum |
+| `Velocity-Biped-WujiHand2` | Alternate two supporting fingers with the other three curled | `im` for index and middle, `mr` for middle and ring |
+| `Jump-WujiHand2` | Push off the floor and land on the fingertips | Vertical by default, `long` for forward travel, `turn` for rotation |
+| `Balance-WujiHand2` | Maintain support through two cycles of height, tilt or finger motion | Dips by default, `sway` for lateral tilt, `wave` for lifting the index finger |
+| `Push-Cube-WujiHand2` | Walk up to a free cube and push it along the ground | — |
+| `Flip-WujiHand2` | Roll over the palm and regain fingertip support | `forward` or `side` |
+| `Recovery-Side-WujiHand2` | Stand up from a side fall | — |
 
-### Ground rolls and recovery
+The finger pairs, jump targets, balance targets and roll axes use separate policies. The presets select their checkpoint directories. Adjust swing height with `env.rewards.clearance.params.height` and the curl schedule with `env.curriculum.free_motion.params.steps`. To train Omni with explicit finger participation and velocity penalties, set `env.rewards.participation.weight=2.0 env.rewards.twist_error.weight=-0.65`.
 
-| Task ID | Motion |
+## Demo commands
+
+The five examples below use **one Omni checkpoint**. They change only the body-frame command. Linear speeds are in m/s and yaw rate is in rad/s.
+
+| Motion | Recorder argument |
 | --- | --- |
-| `Flip-Forward-WujiHand2` | Roll forward through one turn and settle on the fingertips |
-| `Flip-Side-WujiHand2` | Roll sideways through one turn and settle on the fingertips |
-| `Recovery-Side-WujiHand2` | Return to fingertip support from a side fall |
+| Forward | `--twist 0.12 0 0` |
+| Reverse | `--twist -0.09 0 0` |
+| Sidestep | `--twist 0 0.08 0` |
+| Turn in place | `--twist 0 0 0.42` |
+| Follow an arc | `--twist 0.10 0 0.38` |
+
+To check standing from a fixed start, use `--twist 0 0 0`. The `stood` check requires all five fingers to stay loaded after the first 0.5 s, planar drift within 3 cm and net rotation within 0.1 rad. For a stop after walking, use the [comparison course](#replay-the-walking-demo). The bundled policy can still step in place during zero commands.
+
+| Reverse | Sidestep | Turn in place |
+| :---: | :---: | :---: |
+| ![Reverse](media/reverse.webp) | ![Sidestep](media/strafe.webp) | ![Turn](media/pivot.webp) |
+
+The [middle and ring finger variant](media/middle-ring.webp) uses the same Biped task with `presets=mr`.
 
 ## Train and play
 
-Run both commands from the repository root. The example trains an upright two-finger gait and plays its latest checkpoint.
+Run both commands from the repository root. This example selects the middle and ring fingers together with their reset pose, contact sensors and drive scales.
 
 ```bash
-task=Velocity-Biped-IM-High-Curl-WujiHand2
-python -m locolab.entrypoints.z_rl.train --task "$task" --physics newton_mjwarp --num_envs 4096
-python -m locolab.entrypoints.z_rl.play --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
+task=Velocity-Biped-WujiHand2
+python -m locolab.entrypoints.z_rl.train --task "$task" presets=mr --physics newton_mjwarp --num_envs 4096
+python -m locolab.entrypoints.z_rl.play --task "$task" presets=mr --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
-Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Use the task ID from training. Git LFS stores the [walking checkpoint](#replay-the-walking-demo).
+To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. The [walking checkpoint](#replay-the-walking-demo) is stored in Git LFS.
 
-Keep the run's `params/env.yaml` beside the checkpoint. Both LocoLab’s play command and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, soft joint limits, per-joint target bounds, action scales and offsets, filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. Supply the training overrides yourself when the file is missing or when using `--train_env_cfg`.
+Keep the run's `params/env.yaml` beside the checkpoint. Both LocoLab’s play command and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, soft joint limits, per-joint target bounds, action scales and offsets, filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. If the file is missing, specify the necessary overrides yourself. The rollout tool restores the same saved playback fields for `--train_env_cfg` while keeping the training environment’s noise and dynamics randomization.
 
-Add `--export_onnx` to the play command to write the normalized actor to `exported/policy.onnx` beside the checkpoint. For locomotion, keep the control settings with the actor. The cube task has its own wuji-mjlab deployment format.
+Add `--export_onnx` to the play command to write the normalized actor to `exported/policy.onnx` beside the checkpoint. For locomotion, keep the control settings with the actor. Cube reorientation has its own wuji-mjlab deployment format.
 
 ### Replay the walking demo
 
@@ -89,7 +83,7 @@ Keep [`params/env.yaml`](../logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton
 
 By default, four 5 ms physics steps make up one 20 ms policy action. The five-finger velocity policy reads 69 values and produces 20 joint commands in SDK order.
 
-To reproduce the inertial delay used in the five-finger previews, append these four Hydra overrides to the training command. Include them at playback when using a standalone checkpoint. They delay projected gravity and angular velocity by one control step. Joint feedback and velocity commands stay current.
+To reproduce the inertial delay used in the Omni comparison, append these four Hydra overrides to the training command. Include them at playback when using a standalone checkpoint. They delay projected gravity and angular velocity by one control step. Joint feedback and velocity commands stay current.
 
 ```bash
 env.observations.policy.projected_gravity.delay_min_lag=1 \
@@ -104,7 +98,7 @@ For ground rolls, append these overrides to the training command to update the m
 env.sim.dt=0.001 env.decimation=20 env.sim.render_interval=20
 ```
 
-Roll playback restores the physics step and decimation from `params/env.yaml`. Keep their product at 20 ms when testing smaller steps. A large position command can accelerate a joint through its no-load speed before the next torque update. A smaller step reduces this overshoot.
+Playback restores the physics step and decimation from `params/env.yaml`. Keep their product at 20 ms when testing smaller steps. A large position command can accelerate a joint through its no-load speed before the next torque update. A smaller step reduces this overshoot.
 
 ## Record a rollout
 
@@ -120,16 +114,38 @@ A single trial uses a fixed reset. The tool writes `rollout.mp4`, `trace.npz` an
 
 For a batch, add `--num_envs 256 --no-video` (`--trials` is an alias for `--num_envs`). Checkpoints recorded together share one simulation and must use matching control settings. The tool retains randomized resets and writes every trial's scores to `trials.json`. The saved trace represents the first passing trial or the first trial if none pass.
 
-Use `--course` with Flat or Omni for four consecutive five-second commands. In a single trial, seed 24 sets the second command to zero. Alternatively, use `--speed 0.12` for a fixed forward speed or `--course-file path/to/course.csv` for a shared 20-second sequence. Omit these flags for other tasks.
+For Omni, choose a [fixed twist](#demo-commands), `--course` for four random five-second commands or `--course-file path/to/course.csv` for a shared 20-second sequence. Seed 24 includes a stop in the second interval of a single random trial. Omit command flags for the other tasks. Add `--clean` for a video without overlays.
 
 Use the CSV header `duration_s,vx_m_s,vy_m_s,yaw_rad_s` and one row per constant body-frame command. Each duration must be a positive multiple of the control period. The file supplies velocity targets only. The policy still computes every action from the simulated observations.
 
+### Check a jump or a cube push
+
+The jump policy observes the episode clock. The recorder checks floor contact on all 22 links at each physics step. After the initial 0.25 s, the longest interval with a summed load below 0.05 N must last at least 80 ms. Before takeoff, at least two tips must carry over 0.2 N each for a cumulative 0.2 s. In flight the center of mass must rise at least 8 mm and descend at least 3 mm, with all five tip markers simultaneously at least 12 mm above the ground at some point. Marker height supplements the contact check because a marker can sit above the floor while its pad touches it.
+
+The landing must leave at least 0.7 s of recorded motion. Throughout the last 0.5 s at least two tips must carry over 0.2 N each, mount height must reach 90 mm, upright cosine must exceed 0.92 and mean angular speed must stay below 1.5 rad/s. Any measured palm contact fails the jump.
+
+`air_forward_m` and `air_yaw_deg` measure motion **only in flight**. A forward jump needs 5 cm of travel and a turning jump needs 30° of rotation. Other jump presets must stay below the corresponding absolute thresholds. Lateral travel must stay below 5 cm.
+
+The push policy observes the cube position relative to the mount. The 54 mm, 120 g cube is a free rigid body. A pass requires at least 20 cm of forward cube motion, at most 10 cm of lateral drift and an upright finish without palm contact. Both checks reject joint position limit excursions. They do not certify motor speed or hardware safety.
+
+The push exercise draws on [Fingers as Legs](https://srl-ethz.github.io/website-fingers-as-legs/). This implementation uses the simulator's object pose and the existing reorientation cube.
+
+### Check a balance motion
+
+Each target has two one-second cycles between 0.5 and 2.5 s. Score the full three seconds, including entry and exit. Both cycles must reach the minimum range and net horizontal displacement must stay within 10 cm. At least three fingertips need more than 0.05 N each in at least 80% of frames. Reject early falls, any measured palm contact or joint excursion and a poor finish (mean upright cosine ≤ 0.92 or mean spin ≥ 1.5 rad/s over the final 0.5 s).
+
+| Motion | Tracked signal | Target range | Minimum span per cycle | Maximum RMSE |
+| --- | --- | --- | --- | --- |
+| Dips | Mount height | 75–140 mm | 35 mm | 18 mm |
+| Sway | Lateral component of unit gravity in the mount frame | −0.5 to 0.5 | 0.6 | 0.18 |
+| Wave | Index tip marker height | 6–91 mm | 50 mm | 25 mm |
+
 ### Check a ground roll
 
-Set `CHECKPOINT` to a forward-roll policy, or use `Flip-Side-WujiHand2` with a side-roll policy. Keep the corresponding `params/env.yaml` beside the checkpoint. The gallery uses Z-RL actors refined through distillation and population search in simulation. The playback settings include the 1 ms physics step and 20 ms IMU delay described above. The soft range changes both the normalized observations and the targets. Optional `actions.joint_pos.clip` bounds in radians further restrict targets before smoothing.
+Set `CHECKPOINT` to a forward-roll policy, or use `presets=side` with a side-roll policy. Keep the corresponding `params/env.yaml` beside the checkpoint. The gallery uses Z-RL actors refined through distillation and population search in simulation. The playback settings include the 1 ms physics step and 20 ms IMU delay described above. The soft range changes both the normalized observations and the targets. Optional `actions.joint_pos.clip` bounds in radians further restrict targets before smoothing.
 
 ```bash
-python scripts/tools/record_hand_rollout.py --task Flip-Forward-WujiHand2 --checkpoint "$CHECKPOINT" \
+python scripts/tools/record_hand_rollout.py --task Flip-WujiHand2 --checkpoint "$CHECKPOINT" \
     --physics newton_mjwarp --viz none --seed 25319 --num_envs 1024 --no-video --output outputs/roll
 ```
 
@@ -157,7 +173,7 @@ The five-finger support reward is opt-in through `env.rewards.five_finger_suppor
 
 ## Implementation
 
-[Velocity configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/velocity/config/wuji_hand2) and [roll and recovery configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/flip/config/wuji_hand2) bind each environment to its Z-RL runner. Flat walking uses LocoLab's curriculum checkpoint support to restore the command ranges and control step. Curl tasks restore the duration and step of the transition to smaller action ranges on the three free fingers. For a new training stage, set `env.curriculum.free_motion.resume=false` to start a fresh transition. Play uses the final scales.
+[Velocity configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/velocity/config/wuji_hand2) and [agility configurations](../source/wuji_hand_locolab/wuji_hand_locolab/tasks/manager_based/locomotion/agility/config/wuji_hand2) bind each environment to its Z-RL runner. Staged Omni training uses LocoLab's curriculum checkpoint support to restore the command ranges and control step. Biped runs restore the duration and step of the transition to smaller action ranges on the three free fingers. For a new training stage, set `env.curriculum.free_motion.resume=false` to start a fresh transition. Play uses the final scales.
 
 ## Assets
 
@@ -165,7 +181,7 @@ The [Hand2 models](../source/wuji_hand_locolab/wuji_hand_locolab/assets/robots/w
 
 | Task | Source MJCF | Mount and drives |
 | --- | --- | --- |
-| Five-finger walking, rolls and recovery | `xml/right_free.xml` | Free mount, WH120 drives |
+| Five-finger walking, jumping, balance, cube pushing, rolls and recovery | `xml/right_free.xml` | Free mount, WH120 drives |
 | Upright walking | `xml/right_floating.xml` | Free mount, native Hand2 drives |
 | Cube reorientation | `xml/right_reorient.xml` | Fixed mount, native Hand2 drives |
 

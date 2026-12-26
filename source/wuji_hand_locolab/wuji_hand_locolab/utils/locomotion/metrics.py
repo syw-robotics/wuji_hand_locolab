@@ -10,8 +10,9 @@ Gravity, linear velocity [m/s], angular velocity [rad/s] and commanded twist use
 
 ``joints`` stores 20 joint angles [rad] in SDK order. ``forces`` holds the five fingertip ground
 loads [N] from thumb to little finger. ``palm`` indicates mount or wrist contact. For two-finger
-gaits, ``nonfoot`` is the peak total ground load [N] on other links over a control step.
-For rolls, ``joint_margin`` holds each joint's minimum signed distance [rad] to either physical
+gaits, the recorded pair identifies both support digits. The peak ground load [N] on other links over
+a control step is recorded as nonfoot. For rolls, roll_axis selects X (0) or Y (1).
+The joint_margin array holds each joint's minimum signed distance [rad] to either physical
 limit during that control step. Negative values indicate an excursion beyond the model range.
 ``peak_speed_ratio`` is the peak absolute speed divided by the motor's no-load speed, per joint and interval.
 ``above_no_load_fraction`` counts the fraction of physics steps above that speed within each interval.
@@ -20,11 +21,12 @@ limit during that control step. Negative values indicate an excursion beyond the
 from __future__ import annotations
 
 import hashlib
+import math
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from . import FINGER_PAIRS
+from . import BALANCE_TARGETS, FINGER_PAIRS
 
 TIP_CONTACT_N = 0.05
 
@@ -51,7 +53,35 @@ def roll_angle(gravity: np.ndarray, axis: int) -> np.ndarray:
     return np.unwrap(np.arctan2((2 * axis - 1) * gravity[:, 1 - axis], -gravity[:, 2]))
 
 
-def metrics(task: str, trace: dict, speed: float) -> dict:
+def measure_balance(trace: dict) -> dict:
+    """Compare each cycle to its target in physical units, counting both cycles even on early falls."""
+    motion = str(trace["motion"])
+    time = np.arange(len(trace["gravity"])) * float(trace["dt"])
+    phase = (time - 0.5).clip(0.0, 2.0) * (2 * np.pi)
+    if motion == "wave":
+        signal = trace["sites"][:, 1, 2]
+    elif motion == "dip":
+        signal = trace["position"][:, 2]
+    elif motion == "sway":
+        signal = trace["gravity"][:, 1]
+    else:
+        raise ValueError(f"Unknown balance motion: {motion}")
+    offset, excursion = BALANCE_TARGETS[motion]
+    target = offset + excursion * (np.sin(phase) if motion == "sway" else 0.5 * (1 - np.cos(phase)))
+    amplitude = []
+    for start in (0.5, 1.5):
+        cycle = signal[(start <= time) & (time < start + 1.0)]
+        amplitude.append(float(np.ptp(cycle)) if cycle.size else 0.0)
+    return dict(
+        motion=motion,
+        tracking_rmse=float(np.sqrt(np.mean(np.square(signal - target)))),
+        cycle_range=amplitude,
+        supported_fraction=float(((trace["forces"] > TIP_CONTACT_N).sum(axis=1) >= 3).mean()),
+        palm_contact_frames=int(trace["palm"].sum()),
+    )
+
+
+def metrics(task: str, trace: dict) -> dict:
     """Measure the motion of one episode in the initial heading frame.
 
     Tracking errors compare root-frame velocities to the command at each step. Scalar command fields describe
@@ -67,6 +97,8 @@ def metrics(task: str, trace: dict, speed: float) -> dict:
         frames=n,
         seconds=n * float(t["dt"]),
         timeout=bool(t["timeout"]),
+        terminated=bool(t.get("terminated", False)),
+        non_finite=bool(t.get("non_finite", False)),
         displacement_m=(t["position"][-1] - t["position"][0]).tolist(),
         final_height_m=float(t["position"][-1, 2]),
         min_height_m=float(t["position"][:, 2].min()),
@@ -76,12 +108,10 @@ def metrics(task: str, trace: dict, speed: float) -> dict:
         peak_inversion=float(g[:, 2].max()),
         final_spin_rad_s=float(np.linalg.norm(t["angular"][final], axis=-1).mean()),
     )
-    if task.startswith("Velocity"):
+    if task.startswith(("Velocity", "Push-")):
         heading = initial_heading(t)
         dx, dy = result["displacement_m"][:2]
-        commands = t.get("command")
-        if commands is None:
-            commands = np.broadcast_to([speed, 0, 0], (n, 3))
+        commands = t["command"]
         vx, vy, yaw = (float(v) for v in commands[0])
         stance = grounded[1:] & grounded[:-1]
         direction = commands[:, :2] / np.maximum(np.linalg.norm(commands[:, :2], axis=1, keepdims=True), 1.0e-8)
@@ -108,6 +138,16 @@ def metrics(task: str, trace: dict, speed: float) -> dict:
             tracking_mae_m_s=float(np.abs(t["linear"][:, 0] - commands[:, 0]).mean()),
             tip_touchdowns=(grounded[1:] & ~grounded[:-1]).sum(axis=0).tolist(),
         )
+        if "cube_position" in t:
+            cube = t["cube_position"]
+            result.update(
+                cube_forward_m=float(cube[-1, 0] - cube[0, 0]),
+                cube_drift_m=float(np.abs(cube[:, 1] - cube[0, 1]).max()),
+            )
+    elif task.startswith("Balance"):
+        result.update(measure_balance(t))
+    elif task.startswith("Jump"):
+        result.update(measure_jump(t))
     elif task.startswith("Recovery"):
         result.update(
             starting_tilt_deg=float(np.rad2deg(np.arccos(np.clip(-g[0, 2], -1, 1)))),
@@ -115,13 +155,14 @@ def metrics(task: str, trace: dict, speed: float) -> dict:
             palm_contact_frames=int(np.count_nonzero(t["palm"])),
         )
     else:
-        axis = 0 if "Side" in task else 1
+        axis = int(t["roll_axis"])
         angle = roll_angle(g, axis)
         # Consecutive body-frame rotations are invariant to the quaternion sign.
         orientation = Rotation.from_quat(t["xyzw"])
         da = (orientation[:-1].inv() * orientation[1:]).as_rotvec()[:, axis] if n > 1 else np.empty(0)
         time = np.arange(n) * float(t["dt"])
         result.update(
+            roll_axis=axis,
             turns=float((angle[-1] - angle[0]) / (2 * np.pi)),
             body_axis_turns=float(da.sum() / (2 * np.pi)),
             axis_deviation=float(np.abs(g[:, axis]).max()),
@@ -129,26 +170,90 @@ def metrics(task: str, trace: dict, speed: float) -> dict:
             roll_palm_frames=int(np.count_nonzero(t["palm"][(time >= 0.5) & (time <= 1.5)])),
             landing_upright_min=float(-g[time >= 1.8, 2].max()) if time[-1] >= 1.8 else None,
         )
-        if "joint_margin" in t:
-            margin = t["joint_margin"]
-            step, joint = np.unravel_index(margin.argmin(), margin.shape)
-            excursions = np.flatnonzero((margin < 0).any(axis=1))
-            result.update(
-                min_joint_margin_deg=float(np.rad2deg(margin[step, joint])),
-                min_margin_joint_index=int(joint),
-                min_margin_step=int(step),
-                first_joint_limit_step=int(excursions[0]) if excursions.size else None,
-                joint_limit_steps=int(excursions.size),
-            )
-        if "action" in t:
-            magnitude = np.abs(t["action"])
-            result["action_clip_fraction"] = float((magnitude > 1.0).mean())
-            result["action_near_limit_fraction"] = float((magnitude >= 0.95).mean())
-        if "peak_speed_ratio" in t:
-            result["peak_speed_ratio"] = float(t["peak_speed_ratio"].max())
-        if "above_no_load_fraction" in t:
-            result["above_no_load_fraction"] = float(t["above_no_load_fraction"].mean())
+    if "joint_margin" in t:
+        margin = t["joint_margin"]
+        step, joint = np.unravel_index(margin.argmin(), margin.shape)
+        excursions = np.flatnonzero((margin < 0).any(axis=1))
+        result.update(
+            min_joint_margin_deg=float(np.rad2deg(margin[step, joint])),
+            min_margin_joint_index=int(joint),
+            min_margin_step=int(step),
+            first_joint_limit_step=int(excursions[0]) if excursions.size else None,
+            joint_limit_steps=int(excursions.size),
+        )
+    if "action" in t:
+        magnitude = np.abs(t["action"])
+        result["action_clip_fraction"] = float((magnitude > 1.0).mean())
+        result["action_near_limit_fraction"] = float((magnitude >= 0.95).mean())
+    if "peak_speed_ratio" in t:
+        result["peak_speed_ratio"] = float(t["peak_speed_ratio"].max())
+    if "above_no_load_fraction" in t:
+        result["above_no_load_fraction"] = float(t["above_no_load_fraction"].mean())
     return result
+
+
+def measure_jump(trace: dict) -> dict:
+    """Measure continuous flight between toe-off and first impact, excluding the reset drop."""
+    dt = float(trace["dt"])
+    load = trace["ground_load"].reshape(-1)
+    contact = trace["forces"] > 0.2
+    airborne = load < 0.05
+    airborne[: round(0.25 / dt)] = False
+    spans = np.flatnonzero(np.diff(np.r_[False, airborne, False])).reshape(-1, 2)
+    forward, yaw = trace["launch"]
+    result = dict(air_time_s=0.0, launch_forward_m_s=float(forward), launch_yaw_rad_s=float(yaw))
+    if not len(spans):
+        return result
+    start, end = max(spans, key=lambda span: span[1] - span[0])
+    # The contact history at i covers the interval from i - 1 through i.
+    first, last = start - 1, end - 1
+    com = trace["com"][first:end]
+    heading = _heading(trace["xyzw"][first])
+    dx, dy = com[-1, :2] - com[0, :2]
+    yaw_change = heading_change(trace)
+    settled = slice(-round(0.5 / dt), None)
+    result.update(
+        air_time_s=float((end - start) * dt),
+        takeoff_s=float(first * dt),
+        com_rise_m=float(com[:, 2].max() - com[0, 2]),
+        com_fall_m=float(com[:, 2].max() - com[-1, 2]),
+        air_forward_m=float(dx * np.cos(heading) + dy * np.sin(heading)),
+        air_lateral_m=float(-dx * np.sin(heading) + dy * np.cos(heading)),
+        air_yaw_deg=float(np.rad2deg(yaw_change[last] - yaw_change[first])),
+        peak_min_tip_m=float(trace["sites"][first:end, :, 2].min(axis=1).max()),
+        supported_takeoff=bool((contact[:first].sum(axis=1) >= 2).sum() * dt >= 0.2),
+        stable_landing=bool(
+            end * dt + 0.7 <= len(contact) * dt
+            and (contact[settled].sum(axis=1) >= 2).all()
+            and (trace["gravity"][settled, 2] < -0.92).all()
+            and (trace["position"][settled, 2] >= 0.09).all()
+        ),
+        palm_contact_frames=int(np.count_nonzero(trace["palm"])),
+    )
+    return result
+
+
+def jumped(m: dict) -> bool:
+    """Require a supported takeoff, a ballistic rise and descent and sustained fingertip support."""
+    if not (m["timeout"] and m.get("joint_limit_steps") == 0 and m["air_time_s"] >= 0.08):
+        return False
+    if abs(m["air_lateral_m"]) >= 0.05:
+        return False
+    if not m["launch_forward_m_s"] and abs(m["air_forward_m"]) >= 0.05:
+        return False
+    if not m["launch_yaw_rad_s"] and abs(m["air_yaw_deg"]) >= 30:
+        return False
+    return (
+        m["supported_takeoff"]
+        and m["stable_landing"]
+        and not m["palm_contact_frames"]
+        and m["final_spin_rad_s"] < 1.5
+        and m["com_rise_m"] >= 0.008
+        and m["com_fall_m"] >= 0.003
+        and m["peak_min_tip_m"] >= 0.012
+        and (not m["launch_forward_m_s"] or m["air_forward_m"] >= 0.05)
+        and (not m["launch_yaw_rad_s"] or m["air_yaw_deg"] >= 30)
+    )
 
 
 def measure_smoothness(trace: dict) -> dict:
@@ -334,7 +439,6 @@ def measure_biped(trace: dict, pair: str) -> dict:
         **measure_idle_fingers(trace, feet),
         initial_support_sha256=hashlib.sha256(np.concatenate([*body, support_joints]).tobytes()).hexdigest(),
         pair=pair,
-        terminated=bool(trace.get("terminated", False)),
         peak_nonfoot_n=float(trace["nonfoot"].max()),
         steps=[len(steps) for steps in events],
         median_lift_mm=[float(np.median([v for _, v in steps]) * 1000) if steps else 0.0 for steps in events],
@@ -349,7 +453,6 @@ def biped_walked(m: dict) -> bool:
     """Require ongoing alternating steps on the designated pair and limit load on all other links."""
     return (
         walked(m)
-        and not m["terminated"]
         and m["peak_nonfoot_n"] <= 1.0
         and min(m["steps"]) >= 12
         and m["alternation_fraction"] >= 0.75
@@ -358,39 +461,34 @@ def biped_walked(m: dict) -> bool:
     )
 
 
-def evaluate_trace(task: str, trace: dict, speed: float, course: bool = False) -> dict:
+def evaluate_trace(task: str, trace: dict, *, course: bool = False) -> dict:
     """Collect all measurements for a task in one JSON-serializable record.
 
     For rolls and recovery, ``all_supported`` means that each digit is loaded above 0.2 N in at least half of the
     last 0.5 s. It is reported but not required by ``landed`` or ``recovered``.
 
     Args:
-        task: Task ID whose prefix selects the measurements. The third field of a biped ID names the finger pair.
+        task: Task ID whose prefix selects the measurements.
         trace: Episode in the layout described by this module.
-        speed: Forward command [m/s] for a velocity trace without ``command``, otherwise unused.
         course: Whether the episode follows a command schedule, which ``check_motion`` judges by completion alone.
 
     Returns:
         A record for ``check_motion`` with hashes of the sampled starting state and, for courses, the commands.
     """
-    result = metrics(task, trace, speed)
+    result = metrics(task, trace)
     result.update(measure_smoothness(trace))
-    if task.startswith("Velocity"):
+    if task.startswith(("Velocity", "Push-")):
         result.update(measure_footwork(trace))
     if task.startswith("Velocity-Biped"):
-        result.update(measure_biped(trace, task.split("-")[2]))
+        result.update(measure_biped(trace, str(trace["pair"])))
         result["walked"] = biped_walked(result)
-    elif task.startswith("Velocity"):
+    elif task.startswith(("Velocity", "Push-")):
         result.update(measure_five_finger(trace))
-        if "command" in trace:
-            result["five_finger_contact"] = measure_walking_contact(trace)
-        result["require_five"] = task.startswith("Velocity-FiveFinger")
+        result["five_finger_contact"] = measure_walking_contact(trace)
     elif task.startswith(("Flip", "Recovery")):
         force = trace["forces"][-round(0.5 / float(trace["dt"])) :]
         duty = (force > 0.2).mean(axis=0)
         result.update(loaded_fraction=duty.tolist(), all_supported=bool(duty.min() >= 0.5))
-    if task.startswith(("Velocity-Forward", "Velocity-Backward", "Velocity-FiveFinger")):
-        result["straight"] = True
     initial = np.concatenate([trace[k][0] for k in ("position", "xyzw", "joints", "linear", "angular")])
     result["initial_state_sha256"] = hashlib.sha256(initial.tobytes()).hexdigest()
     if course:
@@ -431,39 +529,75 @@ def recovered(m: dict) -> bool:
 def walked(m: dict) -> bool:
     """Check at least eight seconds of steady-command walking against the commanded speed and direction."""
     vx, vy, yaw = m["command_m_s"], m["lateral_command_m_s"], m["yaw_command_rad_s"]
-    if m["seconds"] < 7.99 or m["final_upright"] <= 0.90 or m["palm_contact_fraction"]:
+    if m["terminated"] or m["seconds"] < 7.99 or m["final_upright"] <= 0.90 or m["palm_contact_fraction"]:
         return False
     if sum(n >= 2 for n in m["tip_touchdowns"]) < 2:
         return False
     duration = m["seconds"]
     turn = m["yaw_rad"]
+    speed = np.hypot(vx, vy)
     if yaw:
         if abs(turn / duration - yaw) > abs(yaw) / 3:
             return False
-        if not vx and not vy:
+        if not speed:
             return m["max_radius_m"] <= 0.15
-        return abs(m["mean_forward_m_s"] - vx) <= abs(vx) / 3 and m["max_radius_m"] >= 0.25
-    if m.get("straight") and (abs(turn) > np.pi / 6 or abs(m["lateral_m"]) > 0.15):
-        return False
-    if vy:
-        if abs(turn) > np.pi / 6 or abs(m["forward_m"]) > 0.15:
+        # Half the longest chord on the commanded arc, including small-radius turns.
+        if m["max_radius_m"] < speed / abs(yaw) * np.sin(min(abs(yaw) * duration / 2, np.pi / 2)):
             return False
-        distance, actual, target = m["lateral_m"], m["mean_lateral_m_s"], vy
     else:
-        distance, actual, target = m["forward_m"], m["mean_forward_m_s"], vx
-    return target != 0 and distance / (duration * target) >= 0.625 and abs(actual - target) <= abs(target) / 3
+        if not speed or abs(turn) > np.pi / 6:
+            return False
+        # Project displacement onto the requested heading and its perpendicular, including reverse and diagonal steps.
+        dx, dy = m["forward_m"], m["lateral_m"]
+        if abs(vx * dy - vy * dx) / speed > 0.15 or (vx * dx + vy * dy) / speed < 0.625 * duration * speed:
+            return False
+    error = np.hypot(m["mean_forward_m_s"] - vx, m["mean_lateral_m_s"] - vy)
+    return bool(error <= speed / 3)
 
 
 def check_motion(m: dict) -> tuple[str, bool]:
     """Select the task-specific acceptance test and return its result name and pass flag."""
-    if m.get("require_five"):
-        return "walked", walked(m) and m["five_active"]
+    if "motion" in m:
+        # Metres for dip and wave. Sway measures the lateral component of unit gravity.
+        span, error = {"dip": (0.035, 0.018), "wave": (0.05, 0.025), "sway": (0.6, 0.18)}[m["motion"]]
+        return "balanced", (
+            m["timeout"]
+            and m.get("joint_limit_steps") == 0
+            and not m["palm_contact_frames"]
+            and math.hypot(*m["displacement_m"][:2]) <= 0.10
+            and m["supported_fraction"] >= 0.8
+            and m["tracking_rmse"] <= error
+            and min(m["cycle_range"]) >= span
+            and m["final_upright"] > 0.92
+            and m["final_spin_rad_s"] < 1.5
+        )
+    if "air_time_s" in m:
+        return "jumped", jumped(m)
+    if "cube_forward_m" in m:
+        return "pushed", (
+            m["timeout"]
+            and m.get("joint_limit_steps") == 0
+            and m["cube_forward_m"] >= 0.20
+            and m["cube_drift_m"] <= 0.10
+            and m["final_upright"] > 0.90
+            and not m["palm_contact_fraction"]
+        )
     if "pair" in m:
         return "walked", biped_walked(m)
     if m.get("course"):
         return "completed", m["timeout"] and m["seconds"] >= 19.99
     if "command_m_s" in m:
-        return "walked", walked(m)
+        if not (m["command_m_s"] or m["lateral_command_m_s"] or m["yaw_command_rad_s"]):
+            return "stood", (
+                not m["terminated"]
+                and m["seconds"] >= 7.99
+                and m["max_radius_m"] <= 0.03
+                and abs(m["yaw_rad"]) <= 0.10
+                and m["final_upright"] > 0.90
+                and not m["palm_contact_fraction"]
+                and min(m.get("loaded_fraction", [0])) == 1.0
+            )
+        return "walked", walked(m) and m["five_active"]
     if "starting_tilt_deg" in m:
         return "recovered", recovered(m)
     return "landed", landed(m)

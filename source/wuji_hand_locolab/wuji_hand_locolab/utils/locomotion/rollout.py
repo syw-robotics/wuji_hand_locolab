@@ -75,17 +75,23 @@ def simulate(env, policy, steps: int, course: np.ndarray | None = None) -> list[
         FINGERS,
         TIP_CONTACT,
     )
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp import ground_loads, palm_on_ground
+    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp import (
+        center_of_mass,
+        ground_loads,
+        palm_on_ground,
+    )
 
     obs, _ = env.reset()
     raw = env.unwrapped
     recorder = raw.recorder_manager
-    limits = recorder.get_term("roll_limits") if "roll_limits" in recorder.active_terms else None
+    limits = recorder.get_term("joint_limits") if "joint_limits" in recorder.active_terms else None
     # FrameTransformer can otherwise expose the preceding episode at reset.
     raw.scene["sites"].update(0.0, force_recompute=True)
     robot = raw.scene["robot"]
     data = robot.data
     pair = getattr(raw.cfg, "pair", None)
+    jump = hasattr(raw.cfg.rewards, "launch")
+    cube = raw.scene.rigid_objects.get("object")
     if robot.is_fixed_base:
         raise RuntimeError("Expected the floating hand.")
     site_names = raw.scene["sites"].data.target_frame_names
@@ -154,6 +160,14 @@ def simulate(env, policy, steps: int, course: np.ndarray | None = None) -> list[
             fields["command"] = twist
         if pair:
             fields["nonfoot"] = other_load(raw, other)[:, None]
+        if jump:
+            # The history covers all physics steps since the preceding action, on all hand links.
+            history = raw.scene["ground_contact"].data.force_matrix_w_history.torch
+            fields["ground_load"] = ground_loads(history).sum(dim=-1).amax(dim=1, keepdim=True)
+            fields["com"] = center_of_mass(raw) - raw.scene.env_origins
+        if cube is not None:
+            fields["cube_position"] = cube.data.root_pos_w.torch - raw.scene.env_origins
+            fields["cube_xyzw"] = cube.data.root_quat_w.torch
         if step == 0:
             layout = {key: value.shape[1] for key, value in fields.items()}
             width = sum(layout.values())
@@ -173,7 +187,18 @@ def simulate(env, policy, steps: int, course: np.ndarray | None = None) -> list[
         ends[step, :, 1].copy_(info["time_outs"])
         if env.num_envs == 1 and done[0].item():
             break
-    return first_episodes(samples[: step + 1].cpu().numpy(), ends[: step + 1].cpu().numpy(), layout, raw.step_dt)
+    traces = first_episodes(samples[: step + 1].cpu().numpy(), ends[: step + 1].cpu().numpy(), layout, raw.step_dt)
+    for trace in traces:
+        if pair:
+            trace["pair"] = np.array(pair)
+        if jump:
+            target = raw.cfg.rewards.launch.params
+            trace["launch"] = np.array([target["forward"], target["yaw"]])
+        if hasattr(raw.cfg.rewards, "tracking"):
+            trace["motion"] = np.array(raw.cfg.rewards.tracking.params["motion"])
+        if hasattr(raw.cfg.rewards, "flip_rate"):
+            trace["roll_axis"] = np.array(raw.cfg.rewards.flip_rate.params["axis"])
+    return traces
 
 
 def first_episodes(
@@ -193,12 +218,22 @@ def first_episodes(
     for i in range(states.shape[1]):
         resets = np.flatnonzero(ends[:, i, 0])
         n = int(resets[0]) + 1 if len(resets) else len(states)
-        if not np.isfinite(states[:n, i]).all():
-            raise ValueError("Non-finite policy rollout")
-        trace = {name: values[:n, i] for name, values in fields.items()}
+        # A solver fault can leave non-finite diagnostics on the final physics step.
+        # Preserve the valid prefix and count the world as failed even at the timeout boundary.
+        invalid = np.flatnonzero(~np.isfinite(states[:n, i]).all(axis=1))
+        if invalid.size:
+            n = int(invalid[0])
+        trace = {name: values[: max(1, n), i] for name, values in fields.items()}
+        if n == 0:
+            # The first pre-action state can be valid even if the very first physics step failed.
+            for field in ("joint_margin", "peak_speed_ratio", "above_no_load_fraction"):
+                trace.pop(field, None)
+            if not all(np.isfinite(values).all() for values in trace.values()):
+                raise ValueError(f"Non-finite initial policy state in environment {i}")
         trace["dt"] = np.array(dt)
-        trace["timeout"] = np.array(ends[n - 1, i, 1])
-        trace["terminated"] = np.array(bool(len(resets)) and not bool(trace["timeout"]))
+        trace["non_finite"] = np.array(bool(invalid.size))
+        trace["timeout"] = np.array(not invalid.size and ends[n - 1, i, 1])
+        trace["terminated"] = np.array(bool(len(resets) or invalid.size) and not bool(trace["timeout"]))
         traces.append(trace)
     return traces
 
@@ -212,7 +247,7 @@ def save_trial_metrics(dst: Path, trials: list[dict]) -> tuple[int, dict]:
         result["trial"] = i
         key, passed = check_motion(result)
         result[key] = passed
-    (dst / "trials.json").write_text(json.dumps(trials, indent=2) + "\n")
+    (dst / "trials.json").write_text(json.dumps(trials, indent=2, allow_nan=False) + "\n")
     successes = [i for i, record in enumerate(trials) if record[key]]
     selected = successes[0] if successes else 0
     return selected, dict(trials[selected], trials=len(trials), successes=len(successes))

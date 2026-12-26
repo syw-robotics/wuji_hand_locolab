@@ -48,9 +48,9 @@ def test_hand_order_and_limits():
 @pytest.mark.parametrize(
     "task,source",
     [
-        ("Velocity-Flat", "right_free.xml"),
-        ("Flip-Forward", "right_free.xml"),
-        ("Velocity-Biped-IM", "right_floating.xml"),
+        ("Velocity-Omni", "right_free.xml"),
+        ("Flip", "right_free.xml"),
+        ("Velocity-Biped", "right_floating.xml"),
         ("Reorient-Cube", "right_reorient.xml"),
     ],
 )
@@ -70,7 +70,7 @@ def test_scene_uses_matching_assetx_bundle(task, source):
     assert all((mesh_dir / mesh.attrib["file"]).is_file() for mesh in meshes)
 
 
-@pytest.mark.parametrize("task", ["Velocity-Flat", "Velocity-Biped-MR"])
+@pytest.mark.parametrize("task", ["Velocity-Omni", "Velocity-Biped"])
 def test_fingertip_sensors_match_the_viewer(task):
     cfg, _ = resolve_task_config(f"{task}-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
     xml = ElementTree.parse(robot_mjcf_path(cfg.scene.robot))

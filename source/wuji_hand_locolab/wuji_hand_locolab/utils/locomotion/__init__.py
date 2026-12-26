@@ -3,5 +3,8 @@
 
 """Wuji Hand 2 locomotion conventions shared by the tasks and offline rollout tools."""
 
+# Start and signed excursion of each balance target. Dip and wave use metres, sway uses unit gravity.
+BALANCE_TARGETS = {"dip": (0.14, -0.065), "sway": (0.0, 0.50), "wave": (0.006, 0.085)}
+
 # Indices into the five digits in SDK order, with the thumb at index zero.
 FINGER_PAIRS = {"IM": (1, 2), "MR": (2, 3)}

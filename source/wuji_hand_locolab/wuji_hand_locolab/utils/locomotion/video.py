@@ -14,28 +14,6 @@ import numpy as np
 from . import FINGER_PAIRS
 from .metrics import TIP_CONTACT_N, heading_change, initial_heading, roll_angle, step_events
 
-TASK_TITLES = {
-    "Velocity-FiveFinger-WujiHand2": "Five-finger walk",
-    "Velocity-Biped-MR-High-Curl-WujiHand2": "Middle + ring / high / curl",
-    "Velocity-Biped-IM-High-Curl-WujiHand2": "Index + middle / high / curl",
-    "Velocity-Biped-MR-Curl-WujiHand2": "Middle + ring / curl",
-    "Velocity-Biped-IM-Curl-WujiHand2": "Index + middle / curl",
-    "Velocity-Flat-WujiHand2": "Fingertip walk",
-    "Velocity-Omni-WujiHand2": "Omnidirectional walk",
-    "Velocity-Forward-WujiHand2": "Forward",
-    "Velocity-Biped-IM-WujiHand2": "Index + middle",
-    "Velocity-Biped-MR-WujiHand2": "Middle + ring",
-    "Velocity-Biped-IM-High-WujiHand2": "Index + middle / high step",
-    "Velocity-Biped-MR-High-WujiHand2": "Middle + ring / high step",
-    "Velocity-Backward-WujiHand2": "Reverse",
-    "Velocity-Strafe-WujiHand2": "Sidestep",
-    "Velocity-Pivot-WujiHand2": "Pivot",
-    "Velocity-Arc-WujiHand2": "Curve",
-    "Recovery-Side-WujiHand2": "Self-righting",
-    "Flip-Forward-WujiHand2": "Forward roll",
-    "Flip-Side-WujiHand2": "Side roll",
-}
-
 
 def draw_contacts(image: np.ndarray, forces: np.ndarray, palm: bool) -> None:
     """Draw the contact state of each digit and the palm onto a 1280 x 720 RGB frame in place.
@@ -101,8 +79,37 @@ def render_footwork(renderer, data, camera, options, image: np.ndarray, center: 
     )
 
 
+def motion_label(trace: dict, i: int, yaw: np.ndarray | None, degrees: np.ndarray | None) -> str:
+    """Show a measurement for the current command or the timed motion."""
+    if "launch" in trace:
+        return f"CoM {trace['com'][i, 2] * 100:.1f} cm"
+    if "cube_position" in trace:
+        return f"Cube {trace['cube_position'][i, 0] - trace['cube_position'][0, 0]:+.2f} m"
+    if degrees is not None:
+        return f"Roll  {degrees[i]:+.0f} deg"
+    if yaw is None:
+        tilt = np.arccos(np.clip(-trace["gravity"][i, 2], -1, 1))
+        return f"Tilt {np.rad2deg(tilt):.0f} deg"
+    vx, vy, wz = trace["command"][i]
+    if wz:
+        return f"Yaw {yaw[i]:+.0f} deg"
+    heading = initial_heading(trace)
+    dx, dy = trace["position"][i, :2] - trace["position"][0, :2]
+    if abs(vy) > abs(vx):
+        return f"Y  {-dx * np.sin(heading) + dy * np.cos(heading):+.2f} m"
+    return f"X  {dx * np.cos(heading) + dy * np.sin(heading):+.2f} m"
+
+
 def render(
-    trace: dict, task: str, output: Path, encoder: str, iteration: int, model_path: Path, trial_label: str = ""
+    trace: dict,
+    output: Path,
+    encoder: str,
+    iteration: int,
+    model_path: Path,
+    trial_label: str = "",
+    *,
+    cube_path: Path | None = None,
+    clean: bool = False,
 ) -> None:
     """Render the recorded poses at the control rate and verify fingertip positions against the trace."""
     import mujoco
@@ -113,10 +120,13 @@ def render(
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import TIP_SITE_NAMES
 
     width, height = 1280, 720
-    biped = task.startswith("Velocity-Biped")
+    biped = "pair" in trace
 
     def configure(spec: mujoco.MjSpec) -> None:
         """Add the offscreen camera settings, floor and lighting to the viewer model."""
+        if cube_path is not None:
+            cube = mujoco.MjSpec.from_file(str(cube_path))
+            spec.attach(cube, frame=spec.worldbody.add_frame(), prefix="push_")
         spec.visual.global_.offwidth = width
         spec.visual.global_.offheight = height
         spec.visual.global_.fovy = 36
@@ -126,8 +136,8 @@ def render(
             name="grid",
             type=mujoco.mjtTexture.mjTEXTURE_2D,
             builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER,
-            rgb1=(0.48, 0.58, 0.66) if biped else (0.2, 0.26, 0.33),
-            rgb2=(0.62, 0.71, 0.77) if biped else (0.26, 0.32, 0.39),
+            rgb1=(0.2, 0.26, 0.33),
+            rgb2=(0.26, 0.32, 0.39),
             width=512,
             height=512,
         )
@@ -153,20 +163,39 @@ def render(
     sites = [model.site(name).id for name in TIP_SITE_NAMES]
     camera = mujoco.MjvCamera()
     mujoco.mjv_defaultCamera(camera)
-    walk = task.startswith("Velocity")
-    roll = task.startswith("Flip")
+    walk = "command" in trace
+    roll = "roll_axis" in trace
+    jump = "launch" in trace
+    lateral = False
+    if roll:
+        axis = int(trace["roll_axis"])
+        title = "Side roll" if axis == 0 else "Forward roll"
+    elif "motion" in trace:
+        title = {"wave": "Index wave", "dip": "Fingertip dips", "sway": "Side sway"}[str(trace["motion"])]
+    elif jump:
+        title = "Fingertip jump"
+    elif cube_path is not None:
+        title = "Cube push"
+    elif biped:
+        title = {"IM": "Index + middle", "MR": "Middle + ring"}[str(trace["pair"])]
+    elif walk:
+        title = "Omnidirectional walk"
+        vx, vy, _ = trace["command"][0]
+        lateral = abs(vy) > abs(vx) and np.all(trace["command"] == trace["command"][0])
+    else:
+        title = "Self-righting"
     yaw = np.rad2deg(heading_change(trace)) if walk else None
     heading = initial_heading(trace)
-    camera.azimuth = (148 if "Strafe" in task else 72) + np.rad2deg(heading)
+    camera.azimuth = (148 if lateral else 72) + np.rad2deg(heading)
     if walk:
         path, path_scale = plan_view(trace)
-    camera.elevation = -23 if walk else -16
+    camera.elevation = -23 if walk else -21
     camera.distance = 0.52
     if biped:
-        feet = FINGER_PAIRS[task.split("-")[2]]
+        feet = FINGER_PAIRS[str(trace["pair"])]
         landings = sorted(k for foot in feet for k, _ in step_events(trace, foot))
         camera.azimuth = 152 + np.rad2deg(heading)
-        camera.elevation = -17
+        camera.elevation = -20
         camera.distance = 0.55
         az = np.deg2rad(camera.azimuth)
         offset = 0.086 * np.array([np.sin(az), -np.cos(az)])
@@ -178,16 +207,30 @@ def render(
     if not walk:
         # A fixed broadside view keeps takeoff and landing equally close to the lens.
         dx, dy = xy[-1] - xy[0]
-        direction = np.arctan2(dy, dx) if np.hypot(dx, dy) > 0.05 else heading - (np.pi / 2 if "Side" in task else 0)
+        direction = (
+            np.arctan2(dy, dx) if np.hypot(dx, dy) > 0.05 else heading - (0 if roll and axis == 1 else np.pi / 2)
+        )
         camera.azimuth = 90 + np.rad2deg(direction)
         camera.distance = max(0.56, float(np.linalg.norm(np.ptp(xy, axis=0)) + 0.23))
+    if "motion" in trace:
+        camera.distance = 0.45
+        camera.azimuth = (174 if str(trace["motion"]) == "sway" else 72) + np.rad2deg(heading)
+    if jump:
+        # Keep a stationary ground reference throughout takeoff and landing.
+        bounds = np.concatenate((xy, trace["sites"][:, :, :2].reshape(-1, 2)))
+        midpoint = (bounds.max(axis=0) + bounds.min(axis=0)) / 2
+        camera.azimuth = 108 + np.rad2deg(heading)
+        camera.elevation = -36 if trace["launch"][1] else -20
+        camera.distance = max(0.56, 1.55 * np.linalg.norm(np.ptp(bounds, axis=0)))
+    if cube_path is not None:
+        camera.azimuth = 120 + np.rad2deg(heading)
+        camera.distance = 0.60
     options = mujoco.MjvOption()
     options.geomgroup[3:] = 0
     options.sitegroup[:] = 0
     fps = round(1 / float(trace["dt"]))
-    if task.startswith("Flip-Forward"):
+    if roll and axis == 1:
         camera.distance = max(camera.distance, 0.65)
-    title = TASK_TITLES.get(task, task.removesuffix("-WujiHand2"))
     title += trial_label
     command = [
         encoder,
@@ -220,8 +263,8 @@ def render(
         str(output),
     ]
     frames = len(trace["position"])
+    degrees = None
     if roll:
-        axis = 0 if "Side" in task else 1
         angle = roll_angle(trace["gravity"], axis)
         degrees = np.rad2deg(angle - angle[0])
     with (
@@ -232,6 +275,9 @@ def render(
             data.qpos[:3] = trace["position"][i]
             data.qpos[3:7] = quaternions[i]
             data.qpos[joints] = trace["joints"][i]
+            if cube_path is not None:
+                data.qpos[-7:-4] = trace["cube_position"][i]
+                data.qpos[-4:] = xyzw_to_wxyz(trace["cube_xyzw"][i])
             mujoco.mj_forward(model, data)
             if i:
                 np.testing.assert_allclose(data.site_xpos[sites], trace["sites"][i], atol=5e-4, rtol=0.0)
@@ -239,11 +285,18 @@ def render(
             if not walk:
                 center = midpoint
             camera.lookat[:] = (center[0] + (0.065 if walk else 0.015), center[1], 0.08)
+            if jump:
+                camera.lookat[:] = (center[0], center[1], 0.10)
+            if cube_path is not None:
+                camera.lookat[:2] = (center + trace["cube_position"][i, :2]) / 2
             if biped:
                 camera.lookat[:2] = center + offset
                 camera.lookat[2] = 0.105
             renderer.update_scene(data, camera=camera, scene_option=options)
             image = renderer.render()
+            if clean:
+                proc.stdin.write(image.tobytes())
+                continue
             if biped:
                 # Smooth only the camera target. Both cameras render the identical unmodified qpos.
                 window = trace["sites"][max(1, i - 6) : i + 7, feet, :2]
@@ -272,22 +325,10 @@ def render(
                 2,
                 cv2.LINE_AA,
             )
-            if task.startswith(("Velocity-Pivot", "Velocity-Arc")):
-                label = f"Yaw {yaw[i]:+.0f} deg"
-            elif biped or task.startswith("Velocity-Strafe"):
-                dx, dy = xy[i] - xy[0]
-                label = f"Y  {-dx * np.sin(heading) + dy * np.cos(heading):+.2f} m"
-            elif task.startswith("Recovery"):
-                tilt = np.arccos(np.clip(-trace["gravity"][i, 2], -1, 1))
-                label = f"Tilt {np.rad2deg(tilt):.0f} deg"
-            elif walk:
-                dx, dy = xy[i] - xy[0]
-                label = f"X  {dx * np.cos(heading) + dy * np.sin(heading):+.2f} m"
-            else:
-                label = f"Roll  {degrees[i]:+.0f} deg"
+            label = motion_label(trace, i, yaw, degrees)
             cv2.rectangle(image, (22, 648), (229, 695), (21, 29, 41), -1)
             cv2.putText(image, label, (38, 680), cv2.FONT_HERSHEY_SIMPLEX, 0.68, (232, 241, 244), 2, cv2.LINE_AA)
-            if walk and "command" in trace:
+            if walk:
                 draw_path(image, path, path_scale, i, np.deg2rad(yaw[i] + (90 if biped else 0)), trace["command"][i])
             draw_contacts(image, trace["forces"][i], bool(trace["palm"][i]))
             cv2.rectangle(image, (0, height - 5), (round(width * (i + 1) / frames), height), (95, 211, 207), -1)

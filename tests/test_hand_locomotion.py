@@ -18,8 +18,8 @@ from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import (
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import (
     HAND2_JOINT_SDK_NAMES as JOINT_NAMES,
 )
-from wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp.observations import phase_features
-from wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp.rewards import flip_gravity
+from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp.observations import phase_features
+from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp.rewards import flip_gravity
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg.curriculums_cfg import (
     TWIST_STAGE_STEPS,
     twist_stages,
@@ -28,11 +28,15 @@ from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.actions impor
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.curriculums import command_velocity_stages
 
 
-@pytest.mark.parametrize("task,axis", [("Velocity-Flat", None), ("Flip-Forward", 1), ("Flip-Side", 0)])
+@pytest.mark.parametrize(
+    "task,preset,axis", [("Velocity-Omni", "staged", None), ("Flip", "forward", 1), ("Flip", "side", 0)]
+)
 @pytest.mark.parametrize("play", [False, True])
-def test_hand_tasks(task, axis, play):
+def test_hand_tasks(task, preset, axis, play):
     name = task + "-WujiHand2" + ("-Play" if play else "")
-    cfg, agent = resolve_task_config(name, "z_rl_cfg_entry_point", overrides=[])
+    # Playback always uses the full command range.
+    overrides = [f"presets={preset}"]
+    cfg, agent = resolve_task_config(name, "z_rl_cfg_entry_point", overrides=overrides)
     cfg.validate()
     assert cfg.scene.num_envs == (1 if play else 4096)
     assert cfg.decimation * cfg.sim.dt == pytest.approx(0.02)
@@ -48,9 +52,10 @@ def test_hand_tasks(task, axis, play):
         assert cfg.episode_length_s == 20
         assert cfg.terminations.unsupported.params["max_steps"] == 6
         assert cfg.actions.joint_pos.no_load_speed is None
-        assert cfg.actions.joint_pos.alpha == cfg.actions.joint_pos.scale == 0.5
+        assert cfg.actions.joint_pos.alpha == 0.32 and cfg.actions.joint_pos.scale == 0.5
         assert (cfg.curriculum is None) == play
     else:
+        assert agent.experiment_name == ("wuji_hand2_flip" if axis else "wuji_hand2_side_flip")
         assert cfg.episode_length_s == 3
         assert cfg.actions.joint_pos.alpha == 0.8 and cfg.actions.joint_pos.scale == 1
         assert len(cfg.actions.joint_pos.no_load_speed) == 20
@@ -65,7 +70,7 @@ def test_hand_tasks(task, axis, play):
 def test_palm_tracking_distinguishes_link_from_center_of_mass():
     from isaaclab.envs import mdp
 
-    cfg, _ = resolve_task_config("Velocity-Flat-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
+    cfg, _ = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
     command = torch.tensor([[0.15, 0.0, 0.4]])
     data = SimpleNamespace(
         root_link_lin_vel_b=SimpleNamespace(torch=command),
@@ -87,7 +92,7 @@ def test_joint_normalization_preserves_bias_order_and_unbiased_critic():
     from isaaclab.envs import mdp
     from isaaclab.managers import SceneEntityCfg
 
-    cfg, _ = resolve_task_config("Velocity-Flat-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
+    cfg, _ = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
     actor, critic = cfg.observations.policy.joint_pos, cfg.observations.critic.joint_pos
     data = SimpleNamespace(
         joint_pos=SimpleNamespace(torch=torch.tensor([[1.1, 0.5, 2.0]])),
@@ -136,10 +141,10 @@ def test_clip_before_stance_ema():
     torch.testing.assert_close(term._processed_actions, torch.tensor([[0.05, -0.05]]))
 
 
-def test_flat_curriculum_resumes_runtime_ranges_before_reset():
+def test_omni_curriculum_resumes_runtime_ranges_before_reset():
     from locolab.utils.curriculum import curriculum_state, restore_curriculum, resume_field_paths
 
-    cfg, _ = resolve_task_config("Velocity-Flat-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
+    cfg, _ = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=["presets=staged"])
     ranges = cfg.commands.twist.ranges
     resets = []
     env = SimpleNamespace(
@@ -178,10 +183,13 @@ def test_biped_uses_native_hand(pair, feet, play):
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_actuators import HAND2_DRIVE
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_POSITION_SCALE
 
-    task = f"Velocity-Biped-{pair}-WujiHand2" + ("-Play" if play else "")
-    env, agent = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
+    task = "Velocity-Biped-WujiHand2" + ("-Play" if play else "")
+    env, agent = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[f"presets={pair.lower()}"])
     env.validate()
     assert env.pair == pair
+    assert env.scene.robot.init_state.pos[2] == (0.2052 if pair == "IM" else 0.2007)
+    assert env.rewards.clearance.weight == -95.0
+    assert env.rewards.smooth_twist.params["planar_std"] == 0.04
     assert env.decimation == env.scene.ground_contact.history_length == 4
     assert env.decimation * env.sim.dt == pytest.approx(0.02)
     assert env.scene.num_envs == (1 if play else 4096)
@@ -235,7 +243,7 @@ def test_biped_ground_history_and_mount():
 
 
 def test_landing_support_requires_late_upright_ground_contacts():
-    from wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp.rewards import recovered_support
+    from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp.rewards import recovered_support
 
     tips = torch.zeros(5, 5, 1, 3)
     tips[:, :3, 0, 2] = 0.1
@@ -257,7 +265,7 @@ def test_landing_support_requires_late_upright_ground_contacts():
 
 
 def test_roll_over_palm_rewards_inversion_only_during_roll():
-    from wuji_hand_locolab.tasks.manager_based.locomotion.flip.mdp.rewards import roll_over_palm
+    from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp.rewards import roll_over_palm
 
     palm = torch.zeros(5, 2, 1, 3)
     palm[:4, 0, 0, 2] = 0.3
@@ -393,23 +401,17 @@ def test_biped_clearance_tracks_loaded_marker_and_smooth_swing():
     torch.testing.assert_close(error, torch.zeros_like(error))
 
 
-@pytest.mark.parametrize("variant", ["IM", "MR", "IM-High", "MR-High"])
+@pytest.mark.parametrize("pair", ["im", "mr"])
 @pytest.mark.parametrize("suffix", ["", "-Play"])
-def test_curl_only_limits_the_three_free_digits(variant, suffix):
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import (
-        pair_selectors,
-    )
+def test_curl_only_limits_the_three_free_digits(pair, suffix):
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_POSITION_SCALE
+    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import pair_selectors
 
-    def load(tag):
-        name = f"Velocity-Biped-{variant}{tag}-WujiHand2{suffix}"
-        return resolve_task_config(name, "z_rl_cfg_entry_point", overrides=[])[0]
-
-    curl = load("-Curl")
-    standard = load("")
+    name = f"Velocity-Biped-WujiHand2{suffix}"
+    curl, _ = resolve_task_config(name, "z_rl_cfg_entry_point", overrides=[f"presets={pair}"])
     idle = pair_selectors(curl.pair)[-1].joint_names
     assert len(idle) == 12
-    assert curl.scene.robot.init_state.joint_pos == standard.scene.robot.init_state.joint_pos
-    for name, scale in standard.actions.joint_pos.scale.items():
+    for name, scale in HAND2_POSITION_SCALE.items():
         assert curl.actions.joint_pos.scale[name] == pytest.approx(scale * (0.04 if name in idle else 1.0))
     # configclass runs post-init again when copying or replacing a field.
     expected = curl.actions.joint_pos.scale.copy()
@@ -419,15 +421,17 @@ def test_curl_only_limits_the_three_free_digits(variant, suffix):
     assert curl.rewards.twist_error.weight < 0
     assert curl.rewards.arm_speed.weight == -0.08
     assert curl.rewards.arms.weight == -3.0
-    assert standard.rewards.twist_error.weight == 0
 
 
-def test_five_finger_task_and_participation():
-    cfg, agent = resolve_task_config("Velocity-FiveFinger-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
-    assert agent.experiment_name == "wuji_hand2_five_finger"
-    assert cfg.actions.joint_pos.alpha == 0.5
+def test_omni_finger_participation():
+    cfg, agent = resolve_task_config(
+        "Velocity-Omni-WujiHand2",
+        "z_rl_cfg_entry_point",
+        overrides=["env.rewards.participation.weight=2.0", "env.rewards.twist_error.weight=-0.65"],
+    )
+    assert agent.experiment_name == "wuji_hand2_omni"
     assert cfg.rewards.participation.weight == 2.0
-    assert cfg.commands.twist.ranges.lin_vel_x == (0.12, 0.12)
+    assert cfg.rewards.twist_error.weight == -0.65
     forces = torch.zeros(2, 5, 1, 3)
     env = SimpleNamespace(
         scene={
@@ -453,7 +457,7 @@ def test_curl_curriculum_keeps_support_drives_and_deploys_final_scale():
     from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_POSITION_SCALE
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.curriculums import reduce_free_motion
 
-    task = "Velocity-Biped-IM-Curl-WujiHand2"
+    task = "Velocity-Biped-WujiHand2"
     train, _ = resolve_task_config(
         task, "z_rl_cfg_entry_point", overrides=["env.curriculum.free_motion.params.steps=100"]
     )
@@ -475,9 +479,11 @@ def test_curl_curriculum_keeps_support_drives_and_deploys_final_scale():
 def test_curl_resumes_at_the_saved_step_before_the_first_action(pair):
     from locolab.utils.curriculum import curriculum_state, restore_curriculum, resume_field_paths
 
-    task = f"Velocity-Biped-{pair}-Curl-WujiHand2"
+    task = "Velocity-Biped-WujiHand2"
     cfg, _ = resolve_task_config(
-        task, "z_rl_cfg_entry_point", overrides=["env.curriculum.free_motion.params.steps=100"]
+        task,
+        "z_rl_cfg_entry_point",
+        overrides=[f"presets={pair.lower()}", "env.curriculum.free_motion.params.steps=100"],
     )
     term = cfg.curriculum.free_motion
     action = SimpleNamespace(cfg=cfg.actions.joint_pos, _scale=torch.zeros(2, 20))
@@ -518,7 +524,7 @@ def test_settling_after_a_roll_is_per_environment_and_preserves_the_drives():
 
 
 def test_weakest_support_rejects_an_impulse_and_resets_only_requested_worlds():
-    cfg, _ = resolve_task_config("Velocity-Strafe-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
+    cfg, _ = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
     forces = torch.zeros(2, 5, 1, 3)
     env = SimpleNamespace(
         scene={
@@ -619,3 +625,50 @@ def test_solver_fault_discards_only_the_affected_world_reward():
     )
     assert solver_fault(env).tolist() == [False, True]
     torch.testing.assert_close(env.reward_manager.compute(0.02), torch.tensor([0.02, 0.0]))
+
+
+def test_flight_requires_low_total_load_across_all_links(monkeypatch):
+    from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp import jump
+
+    force = torch.zeros(3, 22, 1, 3)
+    force[1, 0, 0, 2] = 0.3
+    force[2, :, 0, 2] = 0.01  # Each link is below the threshold but the total is not.
+    contact = SimpleNamespace(data=SimpleNamespace(force_matrix_w=SimpleNamespace(torch=force)))
+    env = SimpleNamespace(scene={"ground_contact": contact})
+    env.step_dt, env.episode_length_buf = 0.02, torch.full((3,), 35)
+    monkeypatch.setattr(jump, "base_pos_z", lambda *_: torch.full((3, 1), 0.20))
+    monkeypatch.setattr(jump, "fingertip_clearance", lambda _: torch.full((3, 5), 0.02))
+    reward = jump.flight(env, 0.132)
+    assert reward[0] > 0 and torch.equal(reward[1:], torch.zeros(2))
+    assert torch.all(jump.flight(env, 0.132, require_flight=False) > 0)
+
+
+def test_launch_projects_velocity_into_horizontal_heading():
+    from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp import jump
+
+    # Pitching the mount cannot turn vertical speed into forward progress.
+    angle = math.pi / 12
+    data = SimpleNamespace(
+        root_quat_w=SimpleNamespace(torch=torch.tensor([[0, math.sin(angle), 0, math.cos(angle)]])),
+        root_link_lin_vel_w=SimpleNamespace(torch=torch.tensor([[0.0, 0.0, 1.4]])),
+        root_link_ang_vel_b=SimpleNamespace(torch=torch.zeros(1, 3)),
+    )
+    env = SimpleNamespace(scene={"robot": SimpleNamespace(data=data)})
+    env.step_dt, env.episode_length_buf = 0.02, torch.tensor([27, 28, 41, 42])
+    reward = jump.launch(env, forward=0.7, yaw=0.0, progress=0.0)
+    torch.testing.assert_close(reward, torch.tensor([1.4, 1.4 - 0.7**2, -(0.7**2), 0.0]))
+
+    # The initial training runs used the tilted body frame, which reports backward motion here.
+    data.root_link_lin_vel_b = SimpleNamespace(torch=torch.tensor([[-0.7, 0.0, 1.4 * math.cos(2 * angle)]]))
+    body = jump.launch(env, forward=0.7, yaw=0.0, progress=0.0, heading_only=False)
+    torch.testing.assert_close(body, torch.tensor([1.4 - 0.7**2, 1.4 - 1.4**2, -(1.4**2), -(0.7**2)]))
+
+
+def test_forward_speed_cannot_gain_from_returning_to_origin():
+    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.rewards import forward_speed
+
+    velocity = torch.zeros(5, 3)
+    velocity[:, 0] = torch.tensor([0.1, 0.1, 0.1, 0.1, -0.4])
+    cube = SimpleNamespace(data=SimpleNamespace(root_lin_vel_w=SimpleNamespace(torch=velocity)))
+    env = SimpleNamespace(scene={"object": cube})
+    assert forward_speed(env, SimpleNamespace(name="object"), 0.1).sum().item() == pytest.approx(0.0)

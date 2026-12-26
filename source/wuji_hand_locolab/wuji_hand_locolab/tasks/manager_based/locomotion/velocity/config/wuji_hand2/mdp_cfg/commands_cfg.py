@@ -19,7 +19,7 @@ TWIST_STAGES = (
 
 @configclass
 class CommandsCfg:
-    """Velocity commands in the root frame, drawn from the first stage of ``TWIST_STAGES`` until a task widens it."""
+    """Sample body-frame twists over the full range unless the curriculum limits it."""
 
     twist = mdp.UniformVelocityCommandCfg(
         asset_name="robot",
@@ -29,20 +29,9 @@ class CommandsCfg:
         heading_command=False,
         debug_vis=False,
         ranges=mdp.UniformVelocityCommandCfg.Ranges(
-            lin_vel_x=TWIST_STAGES[0][0], lin_vel_y=TWIST_STAGES[0][1], ang_vel_z=TWIST_STAGES[0][2]
+            lin_vel_x=TWIST_STAGES[-1][0], lin_vel_y=TWIST_STAGES[-1][1], ang_vel_z=TWIST_STAGES[-1][2]
         ),
     )
-
-
-def maneuver_commands(vx: float, vy: float, yaw: float) -> CommandsCfg:
-    """Hold a body-frame twist (vx and vy in m/s, yaw rate in rad/s) for an entire episode."""
-    commands = CommandsCfg()
-    twist = commands.twist
-    twist.rel_standing_envs = 0.0
-    twist.ranges.lin_vel_x = (vx, vx)
-    twist.ranges.lin_vel_y = (vy, vy)
-    twist.ranges.ang_vel_z = (yaw, yaw)
-    return commands
 
 
 @configclass

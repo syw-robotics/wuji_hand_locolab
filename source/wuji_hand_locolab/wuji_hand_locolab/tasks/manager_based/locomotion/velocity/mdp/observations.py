@@ -86,6 +86,13 @@ def _cross_2d(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
 
 
+def center_of_mass(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg = ROBOT) -> torch.Tensor:
+    """World position of the entire hand's center of mass, including randomized link masses."""
+    data = env.scene[asset_cfg.name].data
+    mass = data.body_mass.torch.unsqueeze(-1)
+    return (data.body_com_pos_w.torch * mass).sum(dim=1) / mass.sum(dim=1)
+
+
 def support_margin(
     env: ManagerBasedRLEnv,
     sensor_cfg: SceneEntityCfg,
@@ -103,11 +110,9 @@ def support_margin(
 
     ``pairs`` lists each pair of tip indices once, shape (2, num_pairs). The result has shape (num_envs, 1).
     """
-    data = env.scene[asset_cfg.name].data
     points = env.scene[sites_name].data.target_pos_w.torch[..., :2]
     contact = fingertip_contact(env, sensor_cfg) > 0
-    mass = data.body_mass.torch.unsqueeze(-1)
-    com = ((data.body_com_pos_w.torch * mass).sum(dim=1) / mass.sum(dim=1))[:, :2]
+    com = center_of_mass(env, asset_cfg)[:, :2]
 
     count = contact.sum(dim=-1)
     centroid = (points * contact.unsqueeze(-1)).sum(dim=1) / count.clamp(min=1).unsqueeze(-1)

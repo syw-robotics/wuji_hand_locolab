@@ -43,11 +43,11 @@ def pair_selectors(pair: str) -> tuple[SceneEntityCfg, SceneEntityCfg, SceneEnti
 
 
 from .actions_cfg import ActionsCfg, BipedActionsCfg
-from .commands_cfg import TWIST_STAGES, BipedCommandsCfg, CommandsCfg, maneuver_commands
+from .commands_cfg import TWIST_STAGES, BipedCommandsCfg, CommandsCfg
 from .curriculums_cfg import CurlCurriculumCfg, CurriculumCfg
 from .events_cfg import BipedEventsCfg, EventsCfg, PlayEventsCfg
 from .observations_cfg import BipedObservationsCfg, CriticCfg, ObservationsCfg, PolicyCfg
-from .rewards_cfg import BipedRewardsCfg, ManeuverRewardsCfg, RewardsCfg, SmoothRewardsCfg
+from .rewards_cfg import BipedRewardsCfg, RewardsCfg
 from .terminations_cfg import BaseTerminationsCfg, BipedTerminationsCfg, TerminationsCfg
 
 __all__ = [
@@ -56,7 +56,6 @@ __all__ = [
     "TWIST_STAGES",
     "CommandsCfg",
     "BipedCommandsCfg",
-    "maneuver_commands",
     "CurriculumCfg",
     "CurlCurriculumCfg",
     "EventsCfg",
@@ -67,8 +66,6 @@ __all__ = [
     "ObservationsCfg",
     "BipedObservationsCfg",
     "RewardsCfg",
-    "ManeuverRewardsCfg",
-    "SmoothRewardsCfg",
     "BipedRewardsCfg",
     "BaseTerminationsCfg",
     "TerminationsCfg",

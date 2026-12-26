@@ -54,9 +54,27 @@ def test_first_episodes_keep_sample_order_and_independent_reset_times(extra):
         assert trace["sites"].shape == (n, 5, 3) and trace["palm"].shape == (n,)
         columns = [trace[key].reshape(n, -1) for key in layout]
         np.testing.assert_array_equal(np.concatenate(columns, axis=1), states[:n, i])
+    states[2, 1, -1] = np.nan
+    valid, failed = recorder.first_episodes(states, ends, layout, 0.02)
+    assert not valid["non_finite"]
+    assert failed["non_finite"] and failed["terminated"] and not failed["timeout"]
+    assert len(failed["sites"]) == 2
     states[0, 1] = np.nan
     with pytest.raises(ValueError, match="Non-finite"):
         recorder.first_episodes(states, ends, layout, 0.02)
+
+
+def test_first_step_solver_fault_keeps_the_reset_pose_and_counts_a_failure():
+    layout = dict(position=3, sites=15, palm=1, joint_margin=20, peak_speed_ratio=20, above_no_load_fraction=20)
+    states = np.zeros((2, 2, sum(layout.values())))
+    states[0, 0, -25] = np.nan
+    ends = np.zeros((2, 2, 2), dtype=bool)
+    ends[1] = True
+    bad, good = recorder.first_episodes(states, ends, layout, 0.02)
+    assert bad["non_finite"] and bad["terminated"] and not bad["timeout"]
+    assert len(bad["position"]) == 1 and "joint_margin" not in bad
+    assert all(np.isfinite(v).all() for v in bad.values())
+    assert good["timeout"] and not good["non_finite"] and "joint_margin" in good
 
 
 def rotation(axis, fraction):
@@ -73,6 +91,7 @@ def rotation(axis, fraction):
         dt=0.02,
         timeout=True,
         gravity=g,
+        roll_axis=np.array(axis),
         joint_margin=np.full((150, 20), 0.1),
         position=np.zeros((150, 3)),
         xyzw=q,
@@ -82,10 +101,11 @@ def rotation(axis, fraction):
     )
 
 
-@pytest.mark.parametrize("task,axis", [("Flip-Forward-WujiHand2", 1), ("Flip-Side-WujiHand2", 0)])
+@pytest.mark.parametrize("axis", [0, 1])
 @pytest.mark.parametrize("fraction", [1.0, -1.0, 0.5, 0.0])
-def test_measured_turns(task, axis, fraction):
-    metrics = scoring.metrics(task, rotation(axis, fraction), 0.0)
+def test_measured_turns(axis, fraction):
+    task = "Flip-WujiHand2"
+    metrics = scoring.metrics(task, rotation(axis, fraction))
     assert metrics["turns"] == pytest.approx(fraction)
     assert metrics["body_axis_turns"] == pytest.approx(fraction)
     assert scoring.landed(metrics) == (fraction == 1.0)
@@ -94,13 +114,13 @@ def test_measured_turns(task, axis, fraction):
 def test_roll_without_joint_samples_cannot_pass():
     trace = rotation(1, 1.0)
     del trace["joint_margin"]
-    result = scoring.metrics("Flip-Forward-WujiHand2", trace, 0.0)
+    result = scoring.metrics("Flip-WujiHand2", trace)
     assert result["turns"] == pytest.approx(1.0)
     assert not scoring.landed(result)
 
 
 def test_requires_ground_roll_and_recovery(tmp_path):
-    good = scoring.metrics("Flip-Forward-WujiHand2", rotation(1, 1.0), 0.0)
+    good = scoring.metrics("Flip-WujiHand2", rotation(1, 1.0))
     for bad in (dict(timeout=False), dict(roll_palm_frames=0), dict(final_stance_tips=0), dict(final_palm_contact=1)):
         assert not scoring.landed(good | bad)
         assert not recorder.save_trial_metrics(tmp_path, [good | bad])[1]["landed"]
@@ -111,8 +131,9 @@ def test_requires_ground_roll_and_recovery(tmp_path):
     assert [r["landed"] for r in records] == [False, True, True]
 
 
-@pytest.mark.parametrize(("task", "axis"), [("Flip-Forward-WujiHand2", 1), ("Flip-Side-WujiHand2", 0)])
-def test_roll_rejects_a_limit_violation_between_video_frames(task, axis, tmp_path):
+@pytest.mark.parametrize("axis", [0, 1])
+def test_roll_rejects_a_limit_violation_between_video_frames(axis, tmp_path):
+    task = "Flip-WujiHand2"
     trace = rotation(axis, 1.0)
     trace.update(
         linear=np.zeros((150, 3)),
@@ -124,7 +145,7 @@ def test_roll_rejects_a_limit_violation_between_video_frames(task, axis, tmp_pat
     trace["above_no_load_fraction"] = np.full((150, 20), 1 / 20)
     trace["action"][1, :2] = [-0.95, 0.94]
     trace["joint_margin"][30, 5] = 0.0
-    good = scoring.evaluate_trace(task, trace, 0.0)
+    good = scoring.evaluate_trace(task, trace)
     assert good["action_clip_fraction"] == pytest.approx(2 / 3000)
     assert good["peak_speed_ratio"] == 1.5
     assert good["action_near_limit_fraction"] == pytest.approx(2999 / 3000)
@@ -133,13 +154,13 @@ def test_roll_rejects_a_limit_violation_between_video_frames(task, axis, tmp_pat
     assert good["first_joint_limit_step"] is None
     # Two simultaneous excursions still count as one affected control interval.
     trace["joint_margin"][30, 5:7] = np.deg2rad([-5.37, -0.1])
-    bad = scoring.evaluate_trace(task, trace, 0.0)
+    bad = scoring.evaluate_trace(task, trace)
     assert bad["min_joint_margin_deg"] == pytest.approx(-5.37)
     assert bad["joint_limit_steps"] == 1
     assert bad["min_margin_joint_index"] == 5
     assert bad["first_joint_limit_step"] == bad["min_margin_step"] == 30
     trace["joint_margin"][0, 2] = -0.01
-    earlier = scoring.evaluate_trace(task, trace, 0.0)
+    earlier = scoring.evaluate_trace(task, trace)
     assert earlier["first_joint_limit_step"] == 0
     assert earlier["min_margin_step"] == 30
     assert earlier["joint_limit_steps"] == 2
@@ -161,19 +182,25 @@ def test_walk_uses_initial_heading_and_requires_support(tmp_path, speed):
         position=np.column_stack((2.0 - 0.01 * t, speed * t, np.full(n, 0.13))),
         xyzw=np.tile([0, 0, np.sqrt(0.5), np.sqrt(0.5)], (n, 1)),
         linear=np.tile([speed, 0, 0], (n, 1)),
+        command=np.tile([speed, 0, 0], (n, 1)),
         angular=np.zeros((n, 3)),
         forces=forces,
         palm=np.zeros(n),
         sites=np.zeros((n, 5, 3)),
     )
-    good = scoring.metrics("Velocity-Flat-WujiHand2", trace, speed)
+    good = scoring.metrics("Velocity-Omni-WujiHand2", trace)
     assert good["forward_m"] == pytest.approx(speed * t[-1])
     assert good["lateral_m"] == pytest.approx(0.01 * t[-1])
     assert scoring.walked(good)
+    assert not scoring.walked(good | {"terminated": True})
+    good["five_active"] = True
     failures = [
         dict(seconds=7.98),
         dict(forward_m=-good["forward_m"]),
         dict(mean_forward_m_s=0.0),
+        dict(lateral_m=0.16),
+        dict(yaw_rad=0.55),
+        dict(five_active=False),
         dict(tip_touchdowns=[10, 1, 0, 0, 0]),
         dict(final_upright=0.7),
         dict(palm_contact_fraction=1 / n),
@@ -192,10 +219,13 @@ def test_walk_uses_initial_heading_and_requires_support(tmp_path, speed):
         ("Strafe", (0.0, 0.08, 0.0)),
         ("Pivot", (0.0, 0.0, 0.42)),
         ("Arc", (0.10, 0.0, 0.38)),
+        ("Tight arc", (0.05, 0.0, 0.45)),
+        ("Diagonal", (-0.1, 0.07, 0.0)),
+        ("Lateral arc", (0.0, -0.1, -0.38)),
     ],
 )
-def test_specialist_heading(mode, twist):
-    task = f"Velocity-{mode}-WujiHand2"
+def test_omni_commands_in_initial_heading_frame(mode, twist):
+    task = "Velocity-Omni-WujiHand2"
     n = 400
     t = 0.02 * np.arange(n)
     angle = 2.9 + twist[2] * t
@@ -210,7 +240,7 @@ def test_specialist_heading(mode, twist):
     trace["linear"][:, :2] = twist[:2]
     trace["angular"][:, 2] = twist[2]
     trace["forces"][1::2, :2] = 1
-    score = scoring.metrics(task, trace, 0.12)
+    score = scoring.metrics(task, trace)
     assert score["yaw_rad"] == pytest.approx(twist[2] * t[-1])
     assert score["planar_mae_m_s"] == 0
     assert scoring.walked(score)
@@ -222,12 +252,26 @@ def test_specialist_heading(mode, twist):
         assert not scoring.walked(score | {"lateral_m": 0.0})
 
 
+def test_stationary_command_requires_all_five_digits_after_settling():
+    trace = walking_trace(400)
+    trace["xyzw"][:, 3] = 1.0
+    trace["gravity"][:, 2] = -1.0
+    trace["forces"][25:] = 1.0
+    task = "Velocity-Omni-WujiHand2"
+    assert scoring.check_motion(scoring.evaluate_trace(task, trace)) == ("stood", True)
+    score = scoring.evaluate_trace(task, trace)
+    for change in (dict(terminated=True), dict(max_radius_m=0.4), dict(yaw_rad=0.3)):
+        assert scoring.check_motion(score | change) == ("stood", False)
+    trace["forces"][100, 4] = 0.0
+    assert scoring.check_motion(scoring.evaluate_trace(task, trace)) == ("stood", False)
+
+
 def test_recovery_requires_tilt_then_restored_stance():
     task = "Recovery-Side-WujiHand2"
     trace = rotation(0, 0)
     trace["position"][:, 2] = 0.132
     trace["gravity"][0] = (0.0, -0.96, 0.28)
-    score = scoring.metrics(task, trace, 0)
+    score = scoring.metrics(task, trace)
     assert scoring.recovered(score)
     for bad in (dict(starting_tilt_deg=3.0), dict(final_stance_tips=1.0), dict(final_palm_contact=0.1)):
         assert not scoring.recovered(score | bad)
@@ -266,18 +310,19 @@ def test_biped_scoring_requires_lift_and_alternation(pair, feet):
         loaded = (np.arange(n) + phase * 6) % 12 < 7
         trace["forces"][loaded, f] = 4.0
         trace["sites"][~loaded, f, 2] = 0.008
-    task = f"Velocity-Biped-{pair}-WujiHand2"
-    result = scoring.evaluate_trace(task, trace, 0.0)
+    task = "Velocity-Biped-WujiHand2"
+    trace["pair"] = np.array(pair)
+    result = scoring.evaluate_trace(task, trace)
     assert result["walked"]
     assert result["alternation_fraction"] == 1
     assert min(result["steps"]) >= 32
     assert not scoring.biped_walked(dict(result, lateral_m=0))
     assert not scoring.biped_walked(dict(result, last_step_s=[3.2, 4.5]))
     trace["nonfoot"][12] = 1.01
-    assert not scoring.evaluate_trace(task, trace, 0.0)["walked"]
+    assert not scoring.evaluate_trace(task, trace)["walked"]
     trace["nonfoot"][:] = 0
     trace["sites"][:] = 0.0001
-    assert not scoring.evaluate_trace(task, trace, 0.0)["walked"]
+    assert not scoring.evaluate_trace(task, trace)["walked"]
 
 
 def test_footwork_counts_only_complete_short_unloads():
@@ -303,7 +348,7 @@ def test_five_finger_requires_sustained_load_after_release():
     trace["forces"][:] = ((t[:, None] + 3 * np.arange(5)) % 15 < 8) * 1.4
 
     def passed():
-        m = scoring.evaluate_trace("Velocity-FiveFinger-WujiHand2", trace, 0.12)
+        m = scoring.evaluate_trace("Velocity-Omni-WujiHand2", trace)
         return scoring.check_motion(m)[1]
 
     assert passed()
@@ -328,7 +373,7 @@ def test_idle_finger_positions_ignore_rigid_wrist_motion():
     trace["joints"][:, 0] = angle
     assert scoring.measure_idle_fingers(trace, (1, 2))["idle_speed_rad_s"] > 1
     trace["command"][:, 1] = 0.11
-    assert scoring.metrics("Velocity-Biped-IM-WujiHand2", trace, 0.0)["command_axis_mae_m_s"] == pytest.approx(0.11)
+    assert scoring.metrics("Velocity-Biped-WujiHand2", trace)["command_axis_mae_m_s"] == pytest.approx(0.11)
 
 
 def test_support_and_repeated_liftoff_are_distinct():
@@ -346,8 +391,10 @@ def test_initial_support_digest_excludes_only_the_three_free_fingers():
     trace["gravity"][:, 2] = -1.0
     trace["command"][:, 1] = 0.11
 
+    trace["pair"] = np.array("IM")
+
     def signature():
-        m = scoring.evaluate_trace("Velocity-Biped-IM-Curl-WujiHand2", trace, 0.11)
+        m = scoring.evaluate_trace("Velocity-Biped-WujiHand2", trace)
         return m["initial_support_sha256"], m["initial_state_sha256"]
 
     initial, full = signature()
@@ -371,3 +418,86 @@ def test_five_finger_support_counts_pivot_and_only_real_stops():
     assert m["moving_frames"] == 150 and m["max_gap_s"][2] == 1.2 and not m["participated"]
     forces[300, 3] = 0.0
     assert scoring.measure_walking_contact(trace)["stopped_all"] < 1
+
+
+def test_jump_requires_whole_hand_flight_com_rise_and_stable_landing():
+    trace = walking_trace(90)
+    trace.update(launch=np.array([0.0, 0.0]), com=np.zeros((90, 3)), ground_load=np.ones((90, 1)), timeout=True)
+    trace["gravity"][:, 2] = -1.0
+    trace["position"][:, 2] = 0.132
+    trace["xyzw"][:, 3] = 1.0
+    trace["forces"][:] = 1.0
+    trace["joint_margin"] = np.full((90, 20), 0.1)
+    trace["forces"][32:40] = 0.0
+    trace["sites"][32:40, :, 2] = 0.035
+    trace["ground_load"][32:40] = 0.0
+    t = np.arange(9) * 0.02
+    trace["com"][31:40, 2] = 4.905 * t * (0.16 - t)
+
+    def score():
+        return scoring.metrics("Jump-WujiHand2", trace)
+
+    result = score()
+    assert scoring.check_motion(result) == ("jumped", True)
+    assert result["air_time_s"] == pytest.approx(0.16)
+    assert not scoring.jumped(dict(result, peak_min_tip_m=0.006))
+    assert not scoring.jumped(dict(result, air_lateral_m=0.11))
+    assert not scoring.jumped(dict(result, air_forward_m=0.08))
+    assert not scoring.jumped(dict(result, air_yaw_deg=64.0))
+    assert not scoring.jumped(dict(result, stable_landing=False))
+    assert not scoring.jumped(dict(result, joint_limit_steps=1))
+    assert not scoring.jumped(dict(result, palm_contact_frames=1))
+    assert not scoring.jumped(dict(result, launch_forward_m_s=0.70))
+    assert not scoring.jumped(dict(result, launch_yaw_rad_s=7.0))
+    trace["ground_load"][35:37] = 1.0
+    assert not scoring.jumped(score())
+    trace["ground_load"][32:40] = 0.0
+    trace["com"][:] = 0
+    assert not scoring.jumped(score())
+
+
+def test_push_requires_cube_progress_and_limits_lateral_drift():
+    trace = walking_trace(200)
+    trace["gravity"][:, 2] = -1.0
+    trace["xyzw"][:, 3] = 1.0
+    trace["position"][:, 0] = np.linspace(0, 0.4, 200)
+    trace["command"][:, 0] = 0.14
+    trace["cube_position"] = np.zeros((200, 3))
+    trace["joint_margin"] = np.full((200, 20), 0.1)
+    trace["timeout"] = True
+
+    def score():
+        return scoring.check_motion(scoring.evaluate_trace("Push-Cube-WujiHand2", trace))
+
+    assert score() == ("pushed", False)
+    trace["cube_position"][:, 0] = trace["position"][:, 0] + 0.2
+    assert score() == ("pushed", True)
+    trace["cube_position"][100, 1] = 0.2
+    assert score() == ("pushed", False)
+
+
+def test_balance_requires_two_timed_cycles_without_falling_or_losing_support():
+    t = np.arange(150) * 0.02
+    phase = (t - 0.5).clip(0, 2) * 2 * np.pi
+    pos = np.zeros((len(t), 3))
+    pos[:, 2] = 0.14 - 0.065 * (1 - np.cos(phase)) / 2
+    trace = dict(
+        motion="dip",
+        dt=0.02,
+        gravity=np.zeros_like(pos),
+        position=pos,
+        forces=np.ones((len(t), 5)),
+        palm=np.zeros(len(t)),
+    )
+    result = dict(timeout=True, joint_limit_steps=0, final_upright=1, final_spin_rad_s=0, displacement_m=[0, 0, 0])
+    result.update(scoring.measure_balance(trace))
+    assert scoring.check_motion(result) == ("balanced", True)
+    for change in (
+        dict(joint_limit_steps=1),
+        dict(supported_fraction=0.7),
+        dict(palm_contact_frames=1),
+        dict(displacement_m=[0.6, 0, 0]),
+    ):
+        assert scoring.check_motion(result | change) == ("balanced", False)
+    pos[t > 1.5, 2] = 0.14
+    assert scoring.check_motion(result | scoring.measure_balance(trace)) == ("balanced", False)

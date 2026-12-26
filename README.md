@@ -1,6 +1,6 @@
 # Wuji Hand 2 for LocoLab
 
-This [LocoLab external project](https://github.com/syw-robotics/LocoLab/tree/dev-lab3.0#external-projects) adds Wuji Hand 2 models and tasks for fingertip walking, ground rolls, recovery and cube reorientation. Train and play policies with LocoLab’s [Z-RL](https://github.com/syw-robotics/z_rl) entry points.
+This [LocoLab external project](https://github.com/syw-robotics/LocoLab/tree/dev-lab3.0#external-projects) adds Wuji Hand 2 models and tasks for fingertip walking, jumping, balance, cube pushing, ground rolls, recovery and cube reorientation. Train and play policies with LocoLab’s [Z-RL](https://github.com/syw-robotics/z_rl) entry points.
 
 [Installation](#installation) · [Train and play](#train-and-play) · [Locomotion tasks](docs/locomotion.md#task-catalog) · [Record a rollout](docs/locomotion.md#record-a-rollout)
 
@@ -20,18 +20,19 @@ The two camera angles show the same 20-second policy rollout. The hardware clips
 
 ### Simulation gallery
 
-<div align="center">
-  <video src="https://github.com/user-attachments/assets/fbfae8d6-8f34-4624-819a-158b95fa364b" width="800" controls></video>
-</div>
+[Watch all 12 motions](docs/media/locomotion.mp4) · [Checkpoints and evaluation](docs/evaluation.md) · [Seven training tasks](docs/locomotion.md#task-catalog)
 
-The [29-second video](docs/media/locomotion.mp4) shows nine simulation rollouts at real-time speed, from fingertip walking to recovery after a side fall. The five-finger walking and ground roll policies receive gravity and angular velocity observations with a 20 ms delay. In the two-finger gaits, the other three fingers curl toward the palm. Both ground rolls stayed within the model’s [joint position limits](docs/locomotion.md#check-a-ground-roll) at every 1 ms physics step in these clips. Some joints still exceeded their motor’s no-load speed.
+Each clip shows a policy running in simulation. Only the comparison above includes hardware footage.
 
-| Five-finger walking | Two-finger walking | Ground rolls |
+| Jump turn | Cube push | Two-finger walk |
 | :---: | :---: | :---: |
-| ![Hand switching from forward to reverse motion](docs/media/omni.webp)<br>Forward to reverse | ![Upright hand stepping on the index and middle fingers](docs/media/index-middle.webp)<br>Index and middle | ![Hand rolling forward and returning to fingertip support](docs/media/forward-roll.webp)<br>Forward roll |
-| ![Hand turning in place on its fingertips](docs/media/pivot.webp)<br>Turn in place | ![Upright hand stepping on the middle and ring fingers](docs/media/middle-ring.webp)<br>Middle and ring | ![Hand rolling sideways and returning to fingertip support](docs/media/side-roll.webp)<br>Side roll |
-
-[More demos and task IDs →](docs/locomotion.md)
+| ![The hand rotates in flight and lands on the fingertips](docs/media/jump-turn.webp) | ![The hand approaches and pushes a free cube](docs/media/push-cube.webp) | ![Upright walking on index and middle fingers](docs/media/index-middle.webp) |
+| **Forward roll** | **Index wave** | **Side roll** |
+| ![A forward ground roll over the palm](docs/media/forward-roll.webp) | ![Two lifts of the index finger with ground support](docs/media/wave.webp) | ![A sideways ground roll and return to stance](docs/media/side-roll.webp) |
+| **Forward jump** | **Omnidirectional walk** | **Self-righting** |
+| ![A forward jump from a fingertip stance](docs/media/long-jump.webp) | ![The hand follows a curved path on five fingers](docs/media/omni.webp) | ![The hand recovers from a side fall](docs/media/recovery.webp) |
+| **Fingertip dips** | **Vertical jump** | **Side sway** |
+| ![The mount lowers and rises twice](docs/media/dip.webp) | ![A vertical hop and landing](docs/media/jump.webp) | ![Two cycles of lateral tilt on the fingertips](docs/media/sway.webp) |
 
 ## Cube reorientation
 
@@ -62,7 +63,7 @@ python -m locolab.entrypoints.z_rl.train --task "$task" --physics newton_mjwarp 
 python -m locolab.entrypoints.z_rl.play --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
-Playback selects the latest checkpoint for that task. Use `--checkpoint /path/to/model.pt` to select a specific policy.
+Forward, reverse, sidestepping and turning use [different velocity commands](docs/locomotion.md#demo-commands) with the same Omni policy. Playback selects the latest checkpoint for the chosen task and preset. Use `--checkpoint /path/to/model.pt` to select a specific policy.
 
 ### Cube
 

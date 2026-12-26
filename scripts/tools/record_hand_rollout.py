@@ -42,11 +42,11 @@ from wuji_hand_locolab.utils.locomotion.rollout import (
     simulate,
 )
 
-VARIABLE_SPEED_TASKS = ("Velocity-Flat-", "Velocity-Omni-")
+OMNI = "Velocity-Omni-WujiHand2"
 
 
-class RollJointLimits(RecorderTerm):
-    """Track physical joint clearance and speed throughout a roll, including the terminal physics step."""
+class JointLimits(RecorderTerm):
+    """Track physical joint clearance and speed throughout the motion, including the terminal physics step."""
 
     def __init__(self, cfg, env):
         super().__init__(cfg, env)
@@ -55,7 +55,7 @@ class RollJointLimits(RecorderTerm):
         ids, names = hand.find_joints(HAND2_JOINT_SDK_NAMES, preserve_order=True)
         self.ids = torch.tensor(ids, device=env.device)
         self.lower, self.upper = self.data.joint_pos_limits.torch[:, self.ids].unbind(-1)
-        speeds = env.cfg.actions.joint_pos.no_load_speed or NO_LOAD_SPEED
+        speeds = getattr(env.cfg.actions.joint_pos, "no_load_speed", None) or NO_LOAD_SPEED
         self.no_load_speed = torch.tensor([speeds[name] for name in names], device=env.device)
 
     def record_pre_step(self):
@@ -83,35 +83,41 @@ class RollJointLimits(RecorderTerm):
 
 
 @configclass
-class RollRecordersCfg(RecorderManagerBaseCfg):
+class JointRecordersCfg(RecorderManagerBaseCfg):
     """The rollout trace owns the samples. No separate Isaac Lab dataset is needed."""
 
     dataset_export_mode = DatasetExportMode.EXPORT_NONE
     export_in_record_pre_reset = False
-    roll_limits = RecorderTermCfg(class_type=RollJointLimits)
+    joint_limits = RecorderTermCfg(class_type=JointLimits)
 
 
 def configure(args: argparse.Namespace, cfg) -> None:
     """Apply trial settings in place and fix the reset pose for a single trial."""
     cfg.seed = args.seed
-    if args.task.startswith("Flip-"):
-        cfg.recorders = RollRecordersCfg()
+    cfg.recorders = JointRecordersCfg()
+    if args.task.startswith("Jump-"):
+        cfg.scene.ground_contact.history_length = cfg.decimation
     if args.num_envs == 1:
         pose = {}
+        if args.task.startswith("Push-"):
+            cfg.events.reset_object.params["pose_range"] = {}
         if args.task.startswith("Recovery"):
             low, high = cfg.events.reset_base.params["pose_range"]["roll"]
             mid = (low + high) / 2
             pose = {"roll": (mid, mid)}
         cfg.events.reset_base.params.update(pose_range=pose, velocity_range={})
         cfg.events.reset_robot_joints.params.update(position_range=(0.0, 0.0), velocity_range=(0.0, 0.0))
-    if args.task.startswith("Velocity"):
+    if args.task.startswith(("Velocity", "Push-")):
+        cfg.commands.twist.debug_vis = False
+    if args.task.removesuffix("-Play") == OMNI:
+        # An evaluation command must survive resets, even with the staged training configuration.
+        cfg.curriculum = None
         command = cfg.commands.twist
-        command.debug_vis = False
-        if not args.task.startswith(VARIABLE_SPEED_TASKS):
-            return
+        vx, vy, yaw = args.twist
         command.rel_standing_envs = 0.0
-        command.ranges.lin_vel_x = (args.speed, args.speed)
-        command.ranges.lin_vel_y = command.ranges.ang_vel_z = (0.0, 0.0)
+        command.ranges.lin_vel_x = (vx, vx)
+        command.ranges.lin_vel_y = (vy, vy)
+        command.ranges.ang_vel_z = (yaw, yaw)
 
 
 def main() -> None:
@@ -122,10 +128,14 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path, nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
     command = parser.add_mutually_exclusive_group()
-    command.add_argument("--speed", type=float, help="Forward speed for Flat or Omni (default 0.12 m/s).")
     command.add_argument(
-        "--course", action="store_true", help="Run Flat or Omni with four five-second velocity commands."
+        "--twist",
+        type=float,
+        nargs=3,
+        metavar=("VX", "VY", "WZ"),
+        help="Hold a body-frame velocity in m/s, m/s and rad/s (default 0.12 0 0).",
     )
+    command.add_argument("--course", action="store_true", help="Sample four five-second Omni commands.")
     command.add_argument("--course-file", type=Path, help="Replay a 20-second CSV of velocity commands in each trial.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -137,17 +147,19 @@ def main() -> None:
         help="Use the registered training environment, including its randomization, for inference.",
     )
     parser.add_argument("--ffmpeg", default="ffmpeg")
-    parser.add_argument("--no-video", action="store_true")
+    video = parser.add_mutually_exclusive_group()
+    video.add_argument("--no-video", action="store_true")
+    video.add_argument("--clean", action="store_true", help="Render without diagnostic overlays.")
     add_launcher_args(parser)
     args, overrides = setup_preset_cli(parser)
     if args.num_envs <= 0:
         parser.error("Use a positive number of trials.")
-    if (args.course or args.course_file or args.speed is not None) and not args.task.startswith(VARIABLE_SPEED_TASKS):
-        parser.error("Only Flat and Omni accept --speed, --course or --course-file.")
-    if args.speed is None:
-        args.speed = 0.12
-    if args.task.startswith("Velocity") and args.num_envs > 1 and args.speed == 0:
-        parser.error("Randomized walking trials require a nonzero speed.")
+    if (args.course or args.course_file or args.twist is not None) and args.task != OMNI:
+        parser.error("Only Omni accepts --twist, --course or --course-file.")
+    if args.twist is None:
+        args.twist = (0.12, 0.0, 0.0)
+    if not np.isfinite(args.twist).all():
+        parser.error("All three velocities must be finite.")
     if len({p.stem for p in args.checkpoint}) != len(args.checkpoint):
         parser.error("Each checkpoint needs a distinct filename within an output directory.")
     # LocoLab resolves args.task in place. Keep the training ID for metrics and video labels.
@@ -178,9 +190,9 @@ def main() -> None:
                 runner.load(str(ckpt.resolve(strict=True)), load_cfg=load_cfg, map_location="cpu")
                 policy = runner.get_inference_policy(device=env.device)
                 traces = simulate(env, policy, steps, course)
-                trials = [evaluate_trace(task, t, args.speed, course is not None) for t in traces]
-                if task.startswith("Flip-"):
-                    for trial in trials:
+                trials = [evaluate_trace(task, t, course=course is not None) for t in traces]
+                for trial in trials:
+                    if "min_margin_joint_index" in trial:
                         trial["min_margin_joint"] = HAND2_JOINT_SDK_NAMES[trial["min_margin_joint_index"]]
                 i, result = save_trial_metrics(dst, trials)
                 trace = traces[i]
@@ -193,11 +205,15 @@ def main() -> None:
                     task=task,
                     train_env_cfg=args.train_env_cfg,
                     seed=args.seed,
+                    overrides=overrides,
+                    physics_dt_s=cfg.sim.dt,
+                    decimation=cfg.decimation,
+                    num_envs=env.num_envs,
                     iteration=runner.current_learning_iteration,
                 )
                 print("ROLLOUT", json.dumps(result), flush=True)
                 np.savez_compressed(dst / "trace.npz", **trace)
-                (dst / "metrics.json").write_text(json.dumps(result, indent=2) + "\n")
+                (dst / "metrics.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
                 if not args.no_video:
                     results.append((dst, trace, runner.current_learning_iteration, label))
         finally:
@@ -207,8 +223,18 @@ def main() -> None:
         from wuji_hand_locolab.utils.locomotion.video import render
 
         model_path = robot_mjcf_path(cfg.scene.robot)
+        cube_path = robot_mjcf_path(cfg.scene.object) if hasattr(cfg.scene, "object") else None
         for dst, trace, iteration, label in results:
-            render(trace, task, dst / "rollout.mp4", args.ffmpeg, iteration, model_path, label)
+            render(
+                trace,
+                dst / "rollout.mp4",
+                args.ffmpeg,
+                iteration,
+                model_path,
+                label,
+                cube_path=cube_path,
+                clean=args.clean,
+            )
 
 
 if __name__ == "__main__":

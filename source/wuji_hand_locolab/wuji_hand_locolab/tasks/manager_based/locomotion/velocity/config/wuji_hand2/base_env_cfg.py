@@ -66,6 +66,8 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
 
     def _playback_fields(self):
         """Yield the saved fields that affect the policy's inputs and actuator targets."""
+        yield "", vars(self), ("decimation",)
+        yield "sim", vars(self.sim), ("dt", "render_interval")
         # JointPositionAction uses the initial joint angles when use_default_offset is set.
         yield "scene.robot.init_state", vars(self.scene.robot.init_state), ("joint_pos",)
         # Both normalized encoder readings and position targets depend on the soft range.
@@ -104,16 +106,26 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
         Standalone checkpoints without a Z-RL configuration use the task defaults. A batch recorded in
         one simulation must share its settings.
         """
-        if not for_play:
-            return None
         checkpoints = checkpoint if isinstance(checkpoint, list) else [checkpoint]
         paths = dict.fromkeys(Path(item).parent / "params" / "env.yaml" for item in checkpoints)
         configs = []
         for path in paths:
             saved = (load_yaml(str(path)) or {}) if path.is_file() else {}
             if "pair" in saved and saved["pair"] != getattr(self, "pair", None):
-                raise ValueError(f"{path} uses a different walking pair. Select the matching task.")
+                raise ValueError(f"{path} uses a different walking pair. Select the matching preset.")
+            rewards = saved.get("rewards") or {}
+            for term, fields, target in (
+                ("flip_rate", ("axis",), "roll axis"),
+                ("launch", ("forward", "yaw"), "jump target"),
+                ("tracking", ("motion",), "balance motion"),
+            ):
+                params = (rewards.get(term) or {}).get("params", {})
+                current = getattr(self.rewards, term, None)
+                if any(key in params and (current is None or params[key] != current.params[key]) for key in fields):
+                    raise ValueError(f"{path} uses a different {target}. Match the saved preset and reward overrides.")
             configs.append(saved)
+        if not for_play:
+            return None
         overrides = {arg.lstrip("+").partition("=")[0] for arg in hydra_args}
         changes = []
         for section, target, fields in self._playback_fields():

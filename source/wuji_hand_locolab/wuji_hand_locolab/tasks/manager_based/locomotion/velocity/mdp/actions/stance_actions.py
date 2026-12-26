@@ -64,13 +64,13 @@ class StanceJointPositionAction(EncoderBiasJointPositionAction):
             self._stand_offset = torch.tensor(cfg.stand_offset, dtype=torch.float32, device=self.device)
         self._no_load_speed = None
         if cfg.no_load_speed is not None:
-            # This scene has one floating hand per world. MJWarp orders joints by
-            # tree traversal, which need not match either the SDK or Newton.
+            # The hand is the first articulation. Only its own base precedes the driven joints.
+            # A separate free object adds six world DOFs that do not belong to the hand.
             manager = env.sim.backend_manager
             solver = manager.backend.solver
             dofs = solver.mjc_jnt_to_newton_dof.numpy()[0].tolist()
             ids = self._asset.map_joint_ids_to_backend(self._joint_ids.tolist())
-            root_dofs = manager.backend.model.joint_dof_count // env.num_envs - self._asset.num_joints
+            root_dofs = self._asset.num_base_dofs
             self._jnt_ids = torch.tensor([dofs.index(root_dofs + i) for i in ids], device=self.device)
             self._force_range = wp.to_torch(solver.mjw_model.jnt_actfrcrange)
             self._no_load_speed = torch.tensor(
