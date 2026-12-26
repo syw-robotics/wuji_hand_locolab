@@ -6,6 +6,18 @@ Train Wuji Hand 2 to walk on its fingertips, roll across the ground, recover fro
 
 ## Hand locomotion
 
+### OmniSmooth gait comparison
+
+[![Wuji Hand 2 walking on a desk and carpet, alongside two simulated policies on blue tiles](docs/media/omni-comparison.webp)](docs/media/omni-comparison.mp4)
+
+**Left** · Hardware reference &nbsp; **Center** · Original policy (3700) &nbsp; **Right** · Track fine-tune (4000)
+
+Both simulated policies follow the same velocity commands with a 20 ms IMU delay. The hardware recordings have no matching command logs or confirmed checkpoint IDs, so the clips show gait differences without measuring sim-to-real error.
+
+[Full 40-second video](docs/media/omni-comparison.mp4) · [Replay both checkpoints](docs/locomotion.md#replay-the-omnismooth-comparison)
+
+### Simulation gallery
+
 <div align="center">
   <video src="https://github.com/user-attachments/assets/fbfae8d6-8f34-4624-819a-158b95fa364b" width="800" controls></video>
 </div>
@@ -40,7 +52,7 @@ LocoLab discovers the tasks through the `locolab.tasks` entry point. Keep `uv` o
 
 ### Locomotion
 
-This example trains OmniSmooth to follow changing velocity and turn commands. Playback requires a trained checkpoint.
+To try OmniSmooth immediately, [play a bundled checkpoint](docs/locomotion.md#replay-the-omnismooth-comparison). To train your own policy and play the latest run, use the commands below.
 
 ```bash
 task=Velocity-OmniSmooth-WujiHand2

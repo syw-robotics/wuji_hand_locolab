@@ -40,6 +40,24 @@ def command_course(count: int, seed: int) -> np.ndarray:
     return targets
 
 
+def load_command_course(path: Path, count: int, dt: float) -> np.ndarray:
+    """Expand a 20-second CSV of body-frame velocity commands to one twist per control step and trial."""
+    with path.open(encoding="utf-8") as file:
+        if file.readline().strip() != "duration_s,vx_m_s,vy_m_s,yaw_rad_s":
+            raise ValueError("Expected CSV header duration_s,vx_m_s,vy_m_s,yaw_rad_s")
+        rows = np.loadtxt(file, delimiter=",", ndmin=2)
+    if rows.shape[1] != 4 or not np.isfinite(rows).all():
+        raise ValueError("Each course segment needs a duration and three finite velocities.")
+    durations = rows[:, 0]
+    steps = np.rint(durations / dt)
+    if np.any(steps < 1) or not np.allclose(steps * dt, durations, rtol=0, atol=1e-8):
+        raise ValueError(f"Segment durations must be positive multiples of {dt} s.")
+    if not np.isclose(steps.sum() * dt, 20.0, rtol=0, atol=1e-8):
+        raise ValueError("A command course must last 20 seconds.")
+    twists = np.repeat(rows[:, 1:].astype(np.float32), steps.astype(int), axis=0)
+    return np.repeat(twists[:, None, :], count, axis=1)
+
+
 @torch.inference_mode()
 def simulate(env, policy, steps: int, course: np.ndarray | None = None) -> list[dict[str, np.ndarray]]:
     """Run deterministic policy inference until each environment resets or the step budget runs out.

@@ -10,6 +10,23 @@ from wuji_hand_locolab.utils.locomotion import metrics as scoring
 from wuji_hand_locolab.utils.locomotion import rollout as recorder
 
 
+def test_course_file_repeats_each_segment_at_the_control_rate(tmp_path):
+    path = tmp_path / "course.csv"
+    path.write_text("duration_s,vx_m_s,vy_m_s,yaw_rad_s\n0.04,0.1,0,0\n19.96,0,-0.08,0.3\n")
+    commands = recorder.load_command_course(path, count=2, dt=0.02)
+    assert commands.shape == (1000, 2, 3) and commands.dtype == np.float32
+    np.testing.assert_array_equal(commands[:, 0], commands[:, 1])
+    np.testing.assert_allclose(commands[[0, 1, 2, -1], 0], [[0.1, 0, 0]] * 2 + [[0, -0.08, 0.3]] * 2)
+
+
+@pytest.mark.parametrize("row", ["20,0,nan,0", "20,0,0", "19,0,0,0", "0,0,0,0\n20,0,0,0", "0.01,0,0,0\n19.99,0,0,0"])
+def test_course_file_rejects_invalid_commands(tmp_path, row):
+    path = tmp_path / "course.csv"
+    path.write_text(f"duration_s,vx_m_s,vy_m_s,yaw_rad_s\n{row}\n")
+    with pytest.raises(ValueError):
+        recorder.load_command_course(path, count=1, dt=0.02)
+
+
 def walking_trace(n, biped=False):
     """Build a zeroed velocity trace with the same column names as the sampler."""
     layout = dict(

@@ -34,7 +34,13 @@ from locolab.utils.mdp2.backend import make_mdp_env, wrap_z_rl_env
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import NO_LOAD_SPEED
 from wuji_hand_locolab.utils.locomotion.metrics import evaluate_trace
-from wuji_hand_locolab.utils.locomotion.rollout import command_course, registered_tasks, save_trial_metrics, simulate
+from wuji_hand_locolab.utils.locomotion.rollout import (
+    command_course,
+    load_command_course,
+    registered_tasks,
+    save_trial_metrics,
+    simulate,
+)
 
 
 class RollJointLimits(RecorderTerm):
@@ -118,6 +124,7 @@ def main() -> None:
     command.add_argument(
         "--course", action="store_true", help="Run Flat, Omni or OmniSmooth with four five-second velocity commands."
     )
+    command.add_argument("--course-file", type=Path, help="Replay a 20-second CSV of velocity commands in each trial.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--num_envs", "--trials", type=int, default=1, help="Use multiple randomized resets and report each trial."
@@ -133,8 +140,10 @@ def main() -> None:
     args, overrides = setup_preset_cli(parser)
     if args.num_envs <= 0:
         parser.error("Use a positive number of trials.")
-    if (args.course or args.speed is not None) and not args.task.startswith(("Velocity-Flat", "Velocity-Omni")):
-        parser.error("Only Flat, Omni and OmniSmooth accept --speed or --course.")
+    if (args.course or args.course_file or args.speed is not None) and not args.task.startswith(
+        ("Velocity-Flat", "Velocity-Omni")
+    ):
+        parser.error("Only Flat, Omni and OmniSmooth accept --speed, --course or --course-file.")
     if args.speed is None:
         args.speed = 0.12
     if args.task.startswith("Velocity") and args.num_envs > 1 and args.speed == 0:
@@ -155,8 +164,13 @@ def main() -> None:
         env = wrap_z_rl_env(make_mdp_env(args.task, cfg, args.mdp_backend), clip_actions=agent_cfg.clip_actions)
         try:
             runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=env.device)
-            course = command_course(env.num_envs, args.seed) if args.course else None
-            steps = min(env.max_episode_length, round((20 if args.course else 8) / env.unwrapped.step_dt))
+            dt = env.unwrapped.step_dt
+            course = None
+            if args.course_file:
+                course = load_command_course(args.course_file, env.num_envs, dt)
+            elif args.course:
+                course = command_course(env.num_envs, args.seed)
+            steps = min(env.max_episode_length, round((20 if course is not None else 8) / dt))
             for ckpt in args.checkpoint:
                 dst = output / ckpt.stem
                 dst.mkdir(parents=True, exist_ok=True)
@@ -164,7 +178,7 @@ def main() -> None:
                 runner.load(str(ckpt.resolve(strict=True)), load_cfg=load_cfg, map_location="cpu")
                 policy = runner.get_inference_policy(device=env.device)
                 traces = simulate(env, policy, steps, course)
-                trials = [evaluate_trace(task, t, args.speed, args.course) for t in traces]
+                trials = [evaluate_trace(task, t, args.speed, course is not None) for t in traces]
                 if task.startswith("Flip-"):
                     for trial in trials:
                         trial["min_margin_joint"] = HAND2_JOINT_SDK_NAMES[trial["min_margin_joint_index"]]
