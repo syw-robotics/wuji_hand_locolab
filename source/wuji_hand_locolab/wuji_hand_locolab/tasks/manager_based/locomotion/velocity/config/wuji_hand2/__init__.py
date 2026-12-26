@@ -17,7 +17,7 @@ register_manager_based_rl_env(
     },
 )
 
-for maneuver in ("Forward", "FiveFinger", "Smooth", "Backward", "Strafe", "Pivot", "Arc", "Omni", "OmniSmooth"):
+for maneuver in ("Forward", "FiveFinger", "Backward", "Strafe", "Pivot", "Arc", "Omni"):
     register_manager_based_rl_env(
         task_id=f"Velocity-{maneuver}-WujiHand2",
         env_cfg_module=f"{__name__}.maneuver_env_cfg",

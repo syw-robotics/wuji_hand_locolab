@@ -1,22 +1,22 @@
 # Wuji Hand 2 for LocoLab
 
-Train Wuji Hand 2 to walk on its fingertips, roll across the ground, recover from a fall or reorient a cube in its palm. This [LocoLab external project](https://github.com/syw-robotics/LocoLab/tree/dev-lab3.0) provides the hand models and tasks for [Isaac Lab](https://github.com/isaac-sim/IsaacLab) and [Z-RL](https://github.com/syw-robotics/z_rl).
+This [LocoLab external project](https://github.com/syw-robotics/LocoLab/tree/dev-lab3.0#external-projects) adds Wuji Hand 2 models and tasks for fingertip walking, ground rolls, recovery and cube reorientation. Train and play policies with LocoLab’s [Z-RL](https://github.com/syw-robotics/z_rl) entry points.
 
 [Installation](#installation) · [Train and play](#train-and-play) · [Locomotion tasks](docs/locomotion.md#task-catalog) · [Record a rollout](docs/locomotion.md#record-a-rollout)
 
 ## Hand locomotion
 
-### OmniSmooth gait comparison
+### Omnidirectional walking
 
 <div align="center">
   <video src="https://github.com/user-attachments/assets/5a28d2b0-3ef9-477a-9bb3-07d2e35689ca" width="800" controls></video>
 </div>
 
-**Left** · Hardware reference &nbsp; **Right** · OmniSmooth simulation with a 20 ms IMU delay
+**Left** · Hardware on a desk and carpet &nbsp; **Right** · Simulation with a 20 ms IMU delay
 
-The hand walks on a desk and then on carpet. Each clip pairs the hardware footage with a different view of the same 20-second policy rollout. The hardware recordings lack synchronized commands and a confirmed checkpoint ID, so this is a visual comparison only.
+The two camera angles show the same 20-second policy rollout. The hardware clips are visual references. They have no synchronized command logs or confirmed checkpoint ID.
 
-[Full video (40 s)](docs/media/omni-comparison.mp4) · [Checkpoint](logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos/model_3700.pt) · [Replay instructions](docs/locomotion.md#replay-the-omnismooth-comparison)
+[Full video (40 s)](docs/media/omni-comparison.mp4) · [Checkpoint](logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp/model_3700.pt) · [Replay instructions](docs/locomotion.md#replay-the-walking-demo)
 
 ### Simulation gallery
 
@@ -31,7 +31,7 @@ The [29-second video](docs/media/locomotion.mp4) shows nine simulation rollouts 
 | ![Hand switching from forward to reverse motion](docs/media/omni.webp)<br>Forward to reverse | ![Upright hand stepping on the index and middle fingers](docs/media/index-middle.webp)<br>Index and middle | ![Hand rolling forward and returning to fingertip support](docs/media/forward-roll.webp)<br>Forward roll |
 | ![Hand turning in place on its fingertips](docs/media/pivot.webp)<br>Turn in place | ![Upright hand stepping on the middle and ring fingers](docs/media/middle-ring.webp)<br>Middle and ring | ![Hand rolling sideways and returning to fingertip support](docs/media/side-roll.webp)<br>Side roll |
 
-[More demos and all 21 locomotion tasks →](docs/locomotion.md)
+[More demos and task IDs →](docs/locomotion.md)
 
 ## Cube reorientation
 
@@ -54,15 +54,15 @@ LocoLab discovers the tasks through the `locolab.tasks` entry point. Keep `uv` o
 
 ### Locomotion
 
-To try OmniSmooth immediately, [play the bundled checkpoint](docs/locomotion.md#replay-the-omnismooth-comparison). To train your own policy and play the latest run, use the commands below.
+[Play the walking demo](docs/locomotion.md#replay-the-walking-demo) or train your own policy with any [locomotion task ID](docs/locomotion.md#task-catalog).
 
 ```bash
-task=Velocity-OmniSmooth-WujiHand2
-python scripts/z_rl/train.py --task "$task" --physics newton_mjwarp --num_envs 4096
-python scripts/z_rl/play.py --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
+task=Velocity-Omni-WujiHand2
+python -m locolab.entrypoints.z_rl.train --task "$task" --physics newton_mjwarp --num_envs 4096
+python -m locolab.entrypoints.z_rl.play --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
-Substitute any [locomotion task ID](docs/locomotion.md#task-catalog) in both commands. Playback selects the latest checkpoint for that task. Use `--checkpoint /path/to/model.pt` to select a specific policy.
+Playback selects the latest checkpoint for that task. Use `--checkpoint /path/to/model.pt` to select a specific policy.
 
 ### Cube
 

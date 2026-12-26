@@ -3,6 +3,7 @@
 
 """Resolve all training and playback presets without starting the simulator."""
 
+from pathlib import Path
 from xml.etree import ElementTree
 
 import gymnasium as gym
@@ -15,33 +16,20 @@ from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
 import locolab.tasks  # noqa: F401
 from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
-from wuji_hand_locolab.utils.locomotion.rollout import command_course, registered_tasks
+from wuji_hand_locolab.utils.locomotion.rollout import command_course, load_command_course, registered_tasks
 
 
-def test_smooth_retains_velocity_policy_interface():
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.maneuver_env_cfg import (
-        WujiHand2ForwardEnvCfg,
-        WujiHand2SmoothEnvCfg,
-    )
-
-    before, after = WujiHand2ForwardEnvCfg(), WujiHand2SmoothEnvCfg()
-    assert before.actions.joint_pos.alpha > after.actions.joint_pos.alpha > 0
-    assert after.commands.twist.ranges.lin_vel_x == before.commands.twist.ranges.lin_vel_x
-    assert after.rewards.joint_acc.weight < 0 and after.rewards.smoothness.weight < 0
-    assert list(after.observations.policy.__dict__) == list(before.observations.policy.__dict__)
-
-
-@pytest.mark.parametrize("variant,alpha", [("Smooth", 0.25), ("OmniSmooth", 0.32)])
-@pytest.mark.parametrize("play", [False, True])
-def test_smooth_command_profiles(variant, alpha, play):
-    task = f"Velocity-{variant}-WujiHand2" + ("-Play" if play else "")
-    env, _ = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
-    env.validate()
-    assert env.rewards.joint_acc.func is loco_mdp.joint_acc_l2
+@pytest.mark.parametrize("variant,alpha", [("Forward", 0.25), ("Omni", 0.32)])
+@pytest.mark.parametrize("suffix", ["", "-Play"])
+def test_walking_action_filter(variant, alpha, suffix):
+    task = f"Velocity-{variant}-WujiHand2{suffix}"
+    env, runner = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
+    assert runner.experiment_name == f"wuji_hand2_{variant.lower()}"
     assert env.actions.joint_pos.alpha == alpha
     assert env.actions.joint_pos.joint_names == JOINT_NAMES
+    assert env.rewards.joint_acc.func is loco_mdp.joint_acc_l2
+    assert env.rewards.smoothness.func is loco_mdp.action_smoothness_l2
     assert env.rewards.smoothness.weight < 0 and env.rewards.joint_acc.weight < 0
-    assert env.commands.twist.ranges.lin_vel_x == ((0.12, 0.12) if variant == "Smooth" else (-0.18, 0.24))
 
 
 @pytest.mark.parametrize("task", registered_tasks())
@@ -82,7 +70,7 @@ def test_play_resolves_only_its_own_experiment():
         for name in gym.registry
         if name.endswith("-WujiHand2") and name.startswith(("Velocity-", "Flip-", "Recovery-"))
     ]
-    assert len(ids) == 21
+    assert len(ids) == 19
     assert sorted(ids) == registered_tasks()
     key = "z_rl_cfg_entry_point"
     dirs = {load_cfg_from_registry(task, key).experiment_name for task in ids}
@@ -103,7 +91,7 @@ def test_cube_still_resolves_with_a_fixed_hand_after_locomotion(play):
 
     suffix = "-Play" if play else ""
     entry = "z_rl_cfg_entry_point"
-    resolve_task_config(f"Velocity-OmniSmooth-WujiHand2{suffix}", entry, overrides=[])
+    resolve_task_config(f"Velocity-Omni-WujiHand2{suffix}", entry, overrides=[])
     cube, runner = resolve_task_config(f"Reorient-Cube-WujiHand2{suffix}", entry, overrides=[])
     cube.validate()
     assert runner.experiment_name == "wuji_hand2_cube_reorient"
@@ -183,10 +171,28 @@ def test_roll_playback_restores_motor_update_rate(tmp_path, direction):
     assert cfg.decimation == 40 and cfg.sim.dt == 0.0005
 
 
+def test_bundled_walking_demo():
+    """The registered experiment must locate the weights, control settings and command sequence together."""
+    cfg, runner = resolve_task_config("Velocity-Omni-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
+    root = Path(__file__).resolve().parents[1] / "logs" / "z_rl" / runner.experiment_name
+    run = root / "2026-12-23_14-11-15_newton_mjwarp"
+    checkpoint = run / "model_3700.pt"
+    assert checkpoint.is_file()
+    cfg.restore_checkpoint(checkpoint, [], for_play=True)
+    assert cfg.actions.joint_pos.alpha == pytest.approx(0.4245232)
+    assert cfg.actions.joint_pos.stand_alpha == 0
+    policy = cfg.observations.policy
+    for term in (policy.projected_gravity, policy.base_ang_vel):
+        assert term.delay_min_lag == term.delay_max_lag == 1
+    dt = cfg.sim.dt * cfg.decimation
+    assert dt == pytest.approx(0.02)
+    assert load_command_course(run / "course.csv", 1, dt).shape == (1000, 1, 3)
+
+
 def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path):
     from isaaclab.utils.io import dump_yaml
 
-    task = "Velocity-OmniSmooth-WujiHand2"
+    task = "Velocity-Omni-WujiHand2"
     cfg, _ = resolve_task_config(task + "-Play", "z_rl_cfg_entry_point", overrides=[])
     checkpoint = tmp_path / "model.pt"
     stance = dict(cfg.scene.robot.init_state.joint_pos)
@@ -269,7 +275,7 @@ def test_biped_play_restores_the_clock_for_the_matching_pair(tmp_path):
 
 @pytest.mark.parametrize(
     "task",
-    ["Reorient-Cube", "Velocity-OmniSmooth", "Velocity-Biped-MR", "Flip-Forward", "Recovery-Side"],
+    ["Reorient-Cube", "Velocity-Omni", "Velocity-Biped-MR", "Flip-Forward", "Recovery-Side"],
 )
 def test_play_exports_only_the_cube_with_the_reorientation_adapter(task, tmp_path, monkeypatch):
     from types import SimpleNamespace

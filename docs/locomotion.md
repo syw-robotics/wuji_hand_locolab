@@ -6,7 +6,7 @@
 | :---: | :---: | :---: |
 | ![Hand walking backward](media/reverse.webp) | ![Hand stepping sideways](media/strafe.webp) | ![Hand returning to fingertip support from its side](media/recovery.webp) |
 
-The [simulation gallery](../README.md#simulation-gallery) shows OmniSmooth, Pivot, both High-Curl gaits and both ground rolls. Walking policies follow velocity commands. The roll and recovery policies start from a task-specific pose.
+The [simulation gallery](../README.md#simulation-gallery) shows omnidirectional walking, turns, both high-step gaits with curled fingers and both ground rolls. Walking policies follow velocity commands. The roll and recovery policies start from a task-specific pose.
 
 ## Task catalog
 
@@ -22,10 +22,10 @@ Pass one of the following IDs to the Z-RL scripts. LocoLab registers a matching 
 | `Velocity-Strafe-WujiHand2` | Move laterally at 0.08 m/s |
 | `Velocity-Pivot-WujiHand2` | Turn in place at 0.42 rad/s |
 | `Velocity-Arc-WujiHand2` | Combine 0.10 m/s forward motion with 0.38 rad/s yaw |
-| `Velocity-Smooth-WujiHand2` | Walk forward with stronger action smoothing |
 | `Velocity-FiveFinger-WujiHand2` | Repeatedly load and release each fingertip |
 | `Velocity-Omni-WujiHand2` | Follow changing planar, yaw and stop commands |
-| `Velocity-OmniSmooth-WujiHand2` | Follow the same command range with smoother motion |
+
+Forward and Omni use action filtering and penalize abrupt changes in joint motion. Adjust the filter with `env.actions.joint_pos.alpha` in the training command. Smaller values give more weight to the previous target.
 
 ### Upright two-finger walking
 
@@ -52,38 +52,38 @@ Run both commands from the repository root. The example trains an upright two-fi
 
 ```bash
 task=Velocity-Biped-IM-High-Curl-WujiHand2
-python scripts/z_rl/train.py --task "$task" --physics newton_mjwarp --num_envs 4096
-python scripts/z_rl/play.py --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
+python -m locolab.entrypoints.z_rl.train --task "$task" --physics newton_mjwarp --num_envs 4096
+python -m locolab.entrypoints.z_rl.play --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
-Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Use the task ID from training. Git LFS stores the [OmniSmooth checkpoint](#replay-the-omnismooth-comparison).
+Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Use the task ID from training. Git LFS stores the [walking checkpoint](#replay-the-walking-demo).
 
-Keep the run's `params/env.yaml` beside the checkpoint. Both `play.py` and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, soft joint limits, per-joint target bounds, action scales and offsets, filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. Supply the training overrides yourself when the file is missing or when using `play.py --train_env_cfg`.
+Keep the run's `params/env.yaml` beside the checkpoint. Both LocoLab’s play command and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, soft joint limits, per-joint target bounds, action scales and offsets, filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. Supply the training overrides yourself when the file is missing or when using `--train_env_cfg`.
 
 Add `--export_onnx` to the play command to write the normalized actor to `exported/policy.onnx` beside the checkpoint. For locomotion, keep the control settings with the actor. The cube task has its own wuji-mjlab deployment format.
 
-### Replay the OmniSmooth comparison
+### Replay the walking demo
 
-The [video](media/omni-comparison.mp4) pairs Jiang Xiangrui’s desk recording and the Wuji Spider carpet demo with two views of the same simulated rollout. The [OmniSmooth checkpoint](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos/model_3700.pt) controls the simulated hand throughout, including stops. The policy follows a fixed [velocity sequence](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos/course.csv) independent of the hardware footage.
+The [video](media/omni-comparison.mp4) pairs Jiang Xiangrui’s desk recording and the Wuji Spider carpet demo with two views of the same simulated rollout. The [walking checkpoint](../logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp/model_3700.pt) controls the simulated hand throughout, including stops. The policy follows a fixed [velocity sequence](../logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp/course.csv) independent of the hardware footage.
 
 From the repository root, fetch the weights and launch the viewer.
 
 ```bash
-run=logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos
+run=logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp
 git lfs pull --include="$run/model_3700.pt"
-python scripts/z_rl/play.py --task Velocity-OmniSmooth-WujiHand2 --checkpoint "$run/model_3700.pt" \
+python -m locolab.entrypoints.z_rl.play --task Velocity-Omni-WujiHand2 --checkpoint "$run/model_3700.pt" \
     --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
 To repeat the 20-second sequence with the standard camera, use the [rollout tool](#record-a-rollout). Add `--no-video` for metrics only.
 
 ```bash
-python scripts/tools/record_hand_rollout.py --task Velocity-OmniSmooth-WujiHand2 \
+python scripts/tools/record_hand_rollout.py --task Velocity-Omni-WujiHand2 \
     --checkpoint "$run/model_3700.pt" --course-file "$run/course.csv" \
     --physics newton_mjwarp --viz none --seed 31415 --output outputs/omni-comparison
 ```
 
-Keep [`params/env.yaml`](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos/params/env.yaml) beside the weights. It contains joint offsets, per-finger scales and action smoothing calibrated in simulation. The smoothing coefficient is 0.424523 during playback and was 0.404235 during training. The standing preset is disabled (`stand_alpha: 0`). Projected gravity and angular velocity lag by one 20 ms control step.
+Keep [`params/env.yaml`](../logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp/params/env.yaml) beside the weights. It contains joint offsets, per-finger scales and action smoothing calibrated in simulation. The smoothing coefficient is 0.424523 during playback and was 0.404235 during training. The standing preset is disabled (`stand_alpha: 0`). Projected gravity and angular velocity lag by one 20 ms control step.
 
 ### Control timing
 
@@ -108,10 +108,10 @@ Roll playback restores the physics step and decimation from `params/env.yaml`. K
 
 ## Record a rollout
 
-The [rollout tool](../scripts/tools/record_hand_rollout.py) uses the registered play environment by default. Scoring requires NumPy and SciPy. Install OpenCV and FFmpeg and select a MuJoCo rendering backend for video, or use `--no-video` for metrics only. Set `CHECKPOINT` to a trained OmniSmooth checkpoint.
+The [rollout tool](../scripts/tools/record_hand_rollout.py) uses the registered play environment by default. Scoring requires NumPy and SciPy. Install OpenCV and FFmpeg and select a MuJoCo rendering backend for video, or use `--no-video` for metrics only. Set `CHECKPOINT` to a trained `Velocity-Omni-WujiHand2` checkpoint.
 
 ```bash
-task=Velocity-OmniSmooth-WujiHand2
+task=Velocity-Omni-WujiHand2
 python scripts/tools/record_hand_rollout.py --task "$task" --checkpoint "$CHECKPOINT" \
     --physics newton_mjwarp --viz none --course --seed 24 --output outputs/omni
 ```
@@ -120,7 +120,7 @@ A single trial uses a fixed reset. The tool writes `rollout.mp4`, `trace.npz` an
 
 For a batch, add `--num_envs 256 --no-video` (`--trials` is an alias for `--num_envs`). Checkpoints recorded together share one simulation and must use matching control settings. The tool retains randomized resets and writes every trial's scores to `trials.json`. The saved trace represents the first passing trial or the first trial if none pass.
 
-Use `--course` with Flat, Omni or OmniSmooth for four consecutive five-second commands. In a single trial, seed 24 sets the second command to zero. Alternatively, use `--speed 0.12` for a fixed forward speed or `--course-file path/to/course.csv` for a shared 20-second sequence. Omit these flags for other tasks.
+Use `--course` with Flat or Omni for four consecutive five-second commands. In a single trial, seed 24 sets the second command to zero. Alternatively, use `--speed 0.12` for a fixed forward speed or `--course-file path/to/course.csv` for a shared 20-second sequence. Omit these flags for other tasks.
 
 Use the CSV header `duration_s,vx_m_s,vy_m_s,yaw_rad_s` and one row per constant body-frame command. Each duration must be a positive multiple of the control period. The file supplies velocity targets only. The policy still computes every action from the simulated observations.
 

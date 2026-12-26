@@ -425,6 +425,8 @@ def test_curl_only_limits_the_three_free_digits(variant, suffix):
 def test_five_finger_task_and_participation():
     cfg, agent = resolve_task_config("Velocity-FiveFinger-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
     assert agent.experiment_name == "wuji_hand2_five_finger"
+    assert cfg.actions.joint_pos.alpha == 0.5
+    assert cfg.rewards.participation.weight == 2.0
     assert cfg.commands.twist.ranges.lin_vel_x == (0.12, 0.12)
     forces = torch.zeros(2, 5, 1, 3)
     env = SimpleNamespace(
@@ -539,9 +541,8 @@ def test_weakest_support_rejects_an_impulse_and_resets_only_requested_worlds():
     assert measure.load[1].sum() == 0 and measure.load[0].min() > 0.32
 
 
-@pytest.mark.parametrize("task", ["Omni", "OmniSmooth"])
-def test_omni_keeps_the_original_action_range_and_rewards(task):
-    cfg, _ = resolve_task_config(f"Velocity-{task}-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
+def test_omni_uses_the_full_action_range_without_stance_overrides():
+    cfg, _ = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
     assert tuple(cfg.actions.joint_pos.digit_scale) == (1.0,) * 5
     assert cfg.actions.joint_pos.settle_start_s < 0
     for name in ("weakest_support", "tip_hover", "participation", "twist_error"):

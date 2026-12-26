@@ -28,6 +28,17 @@ class WujiHand2ForwardEnvCfg(WujiHand2ManeuverEnvCfg):
     """Walk straight along +X, toward the fingers."""
 
     commands: CommandsCfg = maneuver_commands(0.12, 0.0, 0.0)
+    rewards: SmoothRewardsCfg = SmoothRewardsCfg()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.actions.joint_pos.alpha = 0.25
+        self.rewards.action_rate_l2.weight = -0.06
+        self.rewards.joint_vel_l2.weight = -0.002
+        self.rewards.track_planar_velocity.weight = 4.0
+        self.rewards.track_yaw_rate.weight = 1.5
+        self.rewards.fingertip_slip.weight = -13.0
+        self.rewards.swing_clearance.weight = -60.0
 
 
 @configclass
@@ -85,49 +96,14 @@ class WujiHand2ArcEnvCfg_PLAY(HandPlayMixin, WujiHand2ArcEnvCfg):
 
 @configclass
 class WujiHand2OmniEnvCfg(WujiHand2ManeuverEnvCfg):
-    """One policy for the full final command range, including changes of direction and stops."""
+    """Track planar velocity, turns and stops over the full command range."""
+
+    rewards: SmoothRewardsCfg = SmoothRewardsCfg()
 
     def __post_init__(self) -> None:
         super().__post_init__()
         ranges = self.commands.twist.ranges
         ranges.lin_vel_x, ranges.lin_vel_y, ranges.ang_vel_z = TWIST_STAGES[-1]
-
-
-@configclass
-class WujiHand2OmniEnvCfg_PLAY(HandPlayMixin, WujiHand2OmniEnvCfg):
-    pass
-
-
-@configclass
-class WujiHand2SmoothEnvCfg(WujiHand2ForwardEnvCfg):
-    """Walk forward with slower action filtering and penalties on abrupt joint acceleration."""
-
-    rewards: SmoothRewardsCfg = SmoothRewardsCfg()
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        self.actions.joint_pos.alpha = 0.25
-        self.rewards.action_rate_l2.weight = -0.06
-        self.rewards.joint_vel_l2.weight = -0.002
-        self.rewards.track_planar_velocity.weight = 4.0
-        self.rewards.track_yaw_rate.weight = 1.5
-        self.rewards.fingertip_slip.weight = -13.0
-        self.rewards.swing_clearance.weight = -60.0
-
-
-@configclass
-class WujiHand2SmoothEnvCfg_PLAY(HandPlayMixin, WujiHand2SmoothEnvCfg):
-    pass
-
-
-@configclass
-class WujiHand2OmniSmoothEnvCfg(WujiHand2OmniEnvCfg):
-    """Follow the full command range with a slower action filter and the smoothness costs, weighted for this task."""
-
-    rewards: SmoothRewardsCfg = SmoothRewardsCfg()
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
         self.actions.joint_pos.alpha = 0.32
         self.rewards.joint_acc.weight = -1.5e-6
         self.rewards.smoothness.weight = -0.035
@@ -143,13 +119,15 @@ class WujiHand2OmniSmoothEnvCfg(WujiHand2OmniEnvCfg):
 
 
 @configclass
-class WujiHand2OmniSmoothEnvCfg_PLAY(HandPlayMixin, WujiHand2OmniSmoothEnvCfg):
+class WujiHand2OmniEnvCfg_PLAY(HandPlayMixin, WujiHand2OmniEnvCfg):
     pass
 
 
 @configclass
-class WujiHand2FiveFingerEnvCfg(WujiHand2ForwardEnvCfg):
+class WujiHand2FiveFingerEnvCfg(WujiHand2ManeuverEnvCfg):
     """Walk forward with repeated ground support from all five fingertips."""
+
+    commands: CommandsCfg = maneuver_commands(0.12, 0.0, 0.0)
 
     def __post_init__(self) -> None:
         super().__post_init__()

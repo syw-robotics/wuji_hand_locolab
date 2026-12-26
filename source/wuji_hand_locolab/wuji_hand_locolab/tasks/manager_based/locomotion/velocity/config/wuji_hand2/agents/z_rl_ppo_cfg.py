@@ -78,11 +78,6 @@ class WujiHand2ForwardPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
 
 
 @configclass
-class WujiHand2SmoothPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
-    experiment_name = "wuji_hand2_smooth"
-
-
-@configclass
 class WujiHand2BackwardPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
     experiment_name = "wuji_hand2_backward"
 
@@ -105,12 +100,6 @@ class WujiHand2ArcPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
 @configclass
 class WujiHand2OmniPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
     experiment_name = "wuji_hand2_omni"
-    max_iterations = 10001
-
-
-@configclass
-class WujiHand2OmniSmoothPPORunnerCfg(WujiHand2ManeuverPPORunnerCfg):
-    experiment_name = "wuji_hand2_omni_smooth"
     max_iterations = 10001
 
 

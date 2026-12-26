@@ -389,7 +389,7 @@ def evaluate_trace(task: str, trace: dict, speed: float, course: bool = False) -
         force = trace["forces"][-round(0.5 / float(trace["dt"])) :]
         duty = (force > 0.2).mean(axis=0)
         result.update(loaded_fraction=duty.tolist(), all_supported=bool(duty.min() >= 0.5))
-    if task.startswith(("Velocity-Forward", "Velocity-Smooth", "Velocity-Backward", "Velocity-FiveFinger")):
+    if task.startswith(("Velocity-Forward", "Velocity-Backward", "Velocity-FiveFinger")):
         result["straight"] = True
     initial = np.concatenate([trace[k][0] for k in ("position", "xyzw", "joints", "linear", "angular")])
     result["initial_state_sha256"] = hashlib.sha256(initial.tobytes()).hexdigest()

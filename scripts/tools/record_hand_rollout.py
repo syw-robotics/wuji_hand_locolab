@@ -42,6 +42,8 @@ from wuji_hand_locolab.utils.locomotion.rollout import (
     simulate,
 )
 
+VARIABLE_SPEED_TASKS = ("Velocity-Flat-", "Velocity-Omni-")
+
 
 class RollJointLimits(RecorderTerm):
     """Track physical joint clearance and speed throughout a roll, including the terminal physics step."""
@@ -105,7 +107,7 @@ def configure(args: argparse.Namespace, cfg) -> None:
     if args.task.startswith("Velocity"):
         command = cfg.commands.twist
         command.debug_vis = False
-        if not args.task.startswith(("Velocity-Flat", "Velocity-Omni")):
+        if not args.task.startswith(VARIABLE_SPEED_TASKS):
             return
         command.rel_standing_envs = 0.0
         command.ranges.lin_vel_x = (args.speed, args.speed)
@@ -120,9 +122,9 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path, nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
     command = parser.add_mutually_exclusive_group()
-    command.add_argument("--speed", type=float, help="Forward speed for Flat, Omni or OmniSmooth (default 0.12 m/s).")
+    command.add_argument("--speed", type=float, help="Forward speed for Flat or Omni (default 0.12 m/s).")
     command.add_argument(
-        "--course", action="store_true", help="Run Flat, Omni or OmniSmooth with four five-second velocity commands."
+        "--course", action="store_true", help="Run Flat or Omni with four five-second velocity commands."
     )
     command.add_argument("--course-file", type=Path, help="Replay a 20-second CSV of velocity commands in each trial.")
     parser.add_argument("--seed", type=int, default=42)
@@ -140,10 +142,8 @@ def main() -> None:
     args, overrides = setup_preset_cli(parser)
     if args.num_envs <= 0:
         parser.error("Use a positive number of trials.")
-    if (args.course or args.course_file or args.speed is not None) and not args.task.startswith(
-        ("Velocity-Flat", "Velocity-Omni")
-    ):
-        parser.error("Only Flat, Omni and OmniSmooth accept --speed, --course or --course-file.")
+    if (args.course or args.course_file or args.speed is not None) and not args.task.startswith(VARIABLE_SPEED_TASKS):
+        parser.error("Only Flat and Omni accept --speed, --course or --course-file.")
     if args.speed is None:
         args.speed = 0.12
     if args.task.startswith("Velocity") and args.num_envs > 1 and args.speed == 0:
