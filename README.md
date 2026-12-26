@@ -8,13 +8,15 @@ Train Wuji Hand 2 to walk on its fingertips, roll across the ground, recover fro
 
 ### OmniSmooth gait comparison
 
-[![Wuji Hand 2 walking on a desk and carpet, alongside two simulated policies on blue tiles](docs/media/omni-comparison.webp)](docs/media/omni-comparison.mp4)
+<div align="center">
+  <video src="https://github.com/user-attachments/assets/5a28d2b0-3ef9-477a-9bb3-07d2e35689ca" width="800" controls></video>
+</div>
 
-**Left** · Hardware reference &nbsp; **Center** · Original policy (3700) &nbsp; **Right** · Track fine-tune (4000)
+**Left** · Hardware reference &nbsp; **Right** · OmniSmooth simulation with a 20 ms IMU delay
 
-Both simulated policies follow the same velocity commands with a 20 ms IMU delay. The hardware recordings have no matching command logs or confirmed checkpoint IDs, so the clips show gait differences without measuring sim-to-real error.
+The hand walks on a desk and then on carpet. Each clip pairs the hardware footage with a different view of the same 20-second policy rollout. The hardware recordings lack synchronized commands and a confirmed checkpoint ID, so this is a visual comparison only.
 
-[Full 40-second video](docs/media/omni-comparison.mp4) · [Replay both checkpoints](docs/locomotion.md#replay-the-omnismooth-comparison)
+[Full video (40 s)](docs/media/omni-comparison.mp4) · [Checkpoint](logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos/model_3700.pt) · [Replay instructions](docs/locomotion.md#replay-the-omnismooth-comparison)
 
 ### Simulation gallery
 
@@ -52,7 +54,7 @@ LocoLab discovers the tasks through the `locolab.tasks` entry point. Keep `uv` o
 
 ### Locomotion
 
-To try OmniSmooth immediately, [play a bundled checkpoint](docs/locomotion.md#replay-the-omnismooth-comparison). To train your own policy and play the latest run, use the commands below.
+To try OmniSmooth immediately, [play the bundled checkpoint](docs/locomotion.md#replay-the-omnismooth-comparison). To train your own policy and play the latest run, use the commands below.
 
 ```bash
 task=Velocity-OmniSmooth-WujiHand2

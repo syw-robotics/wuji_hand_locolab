@@ -56,7 +56,7 @@ python scripts/z_rl/train.py --task "$task" --physics newton_mjwarp --num_envs 4
 python scripts/z_rl/play.py --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
-Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Use the task ID from training. The two [OmniSmooth checkpoints](#replay-the-omnismooth-comparison) are included through Git LFS.
+Each task has a separate Z-RL experiment directory. To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. Use the task ID from training. Git LFS stores the [OmniSmooth checkpoint](#replay-the-omnismooth-comparison).
 
 Keep the run's `params/env.yaml` beside the checkpoint. Both `play.py` and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, soft joint limits, per-joint target bounds, action scales and offsets, filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. Supply the training overrides yourself when the file is missing or when using `play.py --train_env_cfg`.
 
@@ -64,28 +64,26 @@ Add `--export_onnx` to the play command to write the normalized actor to `export
 
 ### Replay the OmniSmooth comparison
 
-The [comparison video](media/omni-comparison.mp4) shows hardware footage from Jiang Xiangrui's desk recording and the Wuji Spider carpet demo on the left. The center shows [model 3700](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-25_21-01-15_newton_mjwarp_track/model_3700.pt). The right shows [Track 4000](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-25_21-01-15_newton_mjwarp_track/model_4000.pt), fine-tuned from 3700 with revised tracking, support and action penalties. Each 20-second chapter shows the same two simulation runs from a different camera angle.
+The [video](media/omni-comparison.mp4) pairs Jiang Xiangrui’s desk recording and the Wuji Spider carpet demo with two views of the same simulated rollout. The [OmniSmooth checkpoint](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos/model_3700.pt) controls the simulated hand throughout, including stops. The policy follows a fixed [velocity sequence](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos/course.csv) independent of the hardware footage.
 
-From the repository root, fetch both checkpoints and play the original policy. Substitute `model_4000.pt` to try Track.
+From the repository root, fetch the weights and launch the viewer.
 
 ```bash
-run=logs/z_rl/wuji_hand2_omni_smooth/2026-12-25_21-01-15_newton_mjwarp_track
-git lfs pull --include="$run/*.pt"
+run=logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos
+git lfs pull --include="$run/model_3700.pt"
 python scripts/z_rl/play.py --task Velocity-OmniSmooth-WujiHand2 --checkpoint "$run/model_3700.pt" \
     --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
-For the exact command sequence, keep the same `run` variable and use the [rollout tool](#record-a-rollout). It runs both policies and writes a separate trace, score and standard viewer video for each. Add `--no-video` to skip rendering.
+To repeat the 20-second sequence with the standard camera, use the [rollout tool](#record-a-rollout). Add `--no-video` for metrics only.
 
 ```bash
 python scripts/tools/record_hand_rollout.py --task Velocity-OmniSmooth-WujiHand2 \
-    --checkpoint "$run/model_3700.pt" "$run/model_4000.pt" --course-file "$run/course.csv" \
+    --checkpoint "$run/model_3700.pt" --course-file "$run/course.csv" \
     --physics newton_mjwarp --viz none --seed 31415 --output outputs/omni-comparison
 ```
 
-The shared [playback settings](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-25_21-01-15_newton_mjwarp_track/params/env.yaml) include joint offsets, per-finger scales and action smoothing calibrated in simulation. In particular, the original policy trained with a smoothing coefficient of 0.404235 and runs here with 0.424523. Both policies control the hand during stops (`stand_alpha: 0`). Projected gravity and angular velocity lag by one 20 ms control step. Keep the settings next to the weights when copying them.
-
-The [command sequence](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-25_21-01-15_newton_mjwarp_track/course.csv) was fixed before recording. Neither simulation used a trajectory from the hardware footage. Physics can vary slightly across runs. During the in-place turn at 15–18 seconds, the recorded policies averaged −0.182 rad/s (3700) and −0.064 rad/s (Track) against a target of −0.30 rad/s. The hardware clips have no matching command logs or confirmed checkpoint IDs.
+Keep [`params/env.yaml`](../logs/z_rl/wuji_hand2_omni_smooth/2026-12-23_14-11-15_newton_mjwarp_eos/params/env.yaml) beside the weights. It contains joint offsets, per-finger scales and action smoothing calibrated in simulation. The smoothing coefficient is 0.424523 during playback and was 0.404235 during training. The standing preset is disabled (`stand_alpha: 0`). Projected gravity and angular velocity lag by one 20 ms control step.
 
 ### Control timing
 
