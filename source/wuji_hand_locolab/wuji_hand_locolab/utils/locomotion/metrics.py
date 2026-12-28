@@ -26,9 +26,10 @@ import math
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from . import BALANCE_TARGETS, FINGER_PAIRS
+from . import BALANCE_TARGETS, FINGER_PAIRS, FLIP_END_S, FLIP_START_S, LAND_S
 
 TIP_CONTACT_N = 0.05
+TIP_SUPPORT_N = 0.2
 
 
 def _heading(xyzw: np.ndarray) -> np.ndarray:
@@ -81,11 +82,17 @@ def measure_balance(trace: dict) -> dict:
     )
 
 
+def _moving_commands(commands: np.ndarray) -> np.ndarray:
+    """Flag twists that request travel or a turn, with the zero range of the standing controller."""
+    return (np.abs(commands) > 1.0e-5).any(axis=-1)
+
+
 def metrics(task: str, trace: dict) -> dict:
     """Measure the motion of one episode in the initial heading frame.
 
-    Tracking errors compare root-frame velocities to the command at each step. Scalar command fields describe
-    the first step. For rolls, compare the turn inferred from gravity with accumulated body-axis rotation.
+    Tracking errors compare root-frame velocities to the command at each step. Those prefixed with ``moving`` skip
+    stops but keep starts and direction changes, and are ``None`` if no motion is requested. Scalar command fields
+    describe the first step. For rolls, compare the turn inferred from gravity with accumulated body-axis rotation.
     """
     t = trace
     g = t["gravity"]
@@ -114,8 +121,14 @@ def metrics(task: str, trace: dict) -> dict:
         commands = t["command"]
         vx, vy, yaw = (float(v) for v in commands[0])
         stance = grounded[1:] & grounded[:-1]
-        direction = commands[:, :2] / np.maximum(np.linalg.norm(commands[:, :2], axis=1, keepdims=True), 1.0e-8)
-        projected = ((t["linear"][:, :2] - commands[:, :2]) * direction).sum(axis=1)
+        travel = _moving_commands(commands[:, :2])
+        direction = commands[travel, :2]
+        direction = direction / np.linalg.norm(direction, axis=1, keepdims=True)
+        planar_error = t["linear"][:, :2] - commands[:, :2]
+        projected = (planar_error[travel] * direction).sum(axis=1)
+        planar = np.linalg.norm(planar_error, axis=1)
+        yaw_error = np.abs(t["angular"][:, 2] - commands[:, 2])
+        moving = _moving_commands(commands)
         slip = np.linalg.norm(np.diff(t["sites"][:, :, :2], axis=0), axis=-1) / float(t["dt"])
         result.update(
             forward_m=float(dx * np.cos(heading) + dy * np.sin(heading)),
@@ -129,11 +142,13 @@ def metrics(task: str, trace: dict) -> dict:
             mean_lateral_m_s=float(t["linear"][:, 1].mean()),
             yaw_rad=float(heading_change(t)[-1]),
             mean_yaw_rad_s=float(t["angular"][:, 2].mean()),
-            planar_mae_m_s=float(np.linalg.norm(t["linear"][:, :2] - commands[:, :2], axis=1).mean()),
-            yaw_mae_rad_s=float(np.abs(t["angular"][:, 2] - commands[:, 2]).mean()),
+            planar_mae_m_s=float(planar.mean()),
+            yaw_mae_rad_s=float(yaw_error.mean()),
+            moving_planar_mae_m_s=float(planar[moving].mean()) if moving.any() else None,
+            moving_yaw_mae_rad_s=float(yaw_error[moving].mean()) if moving.any() else None,
             max_radius_m=float(np.linalg.norm(t["position"][:, :2] - t["position"][0, :2], axis=1).max()),
             mean_forward_m_s=float(t["linear"][:, 0].mean()),
-            command_axis_mae_m_s=float(np.abs(projected).mean()),
+            command_axis_mae_m_s=float(np.abs(projected).mean()) if travel.any() else None,
             # The longitudinal error excludes commanded lateral motion.
             tracking_mae_m_s=float(np.abs(t["linear"][:, 0] - commands[:, 0]).mean()),
             tip_touchdowns=(grounded[1:] & ~grounded[:-1]).sum(axis=0).tolist(),
@@ -167,8 +182,8 @@ def metrics(task: str, trace: dict) -> dict:
             body_axis_turns=float(da.sum() / (2 * np.pi)),
             axis_deviation=float(np.abs(g[:, axis]).max()),
             palm_contact_frames=int(np.count_nonzero(t["palm"])),
-            roll_palm_frames=int(np.count_nonzero(t["palm"][(time >= 0.5) & (time <= 1.5)])),
-            landing_upright_min=float(-g[time >= 1.8, 2].max()) if time[-1] >= 1.8 else None,
+            roll_palm_frames=int(np.count_nonzero(t["palm"][(time >= FLIP_START_S) & (time <= FLIP_END_S)])),
+            landing_upright_min=float(-g[time >= LAND_S, 2].max()) if time[-1] >= LAND_S else None,
         )
     if "joint_margin" in t:
         margin = t["joint_margin"]
@@ -183,7 +198,11 @@ def metrics(task: str, trace: dict) -> dict:
         )
     if "action" in t:
         magnitude = np.abs(t["action"])
-        result["action_clip_fraction"] = float((magnitude > 1.0).mean())
+        clipped = magnitude > 1.0
+        result["action_clip_fraction"] = float(clipped.mean())
+        if "command" in t:
+            active = _moving_commands(t["command"])
+            result["moving_action_clip_fraction"] = float(clipped[active].mean()) if active.any() else None
         result["action_near_limit_fraction"] = float((magnitude >= 0.95).mean())
     if "peak_speed_ratio" in t:
         result["peak_speed_ratio"] = float(t["peak_speed_ratio"].max())
@@ -196,7 +215,7 @@ def measure_jump(trace: dict) -> dict:
     """Measure continuous flight between toe-off and first impact, excluding the reset drop."""
     dt = float(trace["dt"])
     load = trace["ground_load"].reshape(-1)
-    contact = trace["forces"] > 0.2
+    contact = trace["forces"] > TIP_SUPPORT_N
     airborne = load < 0.05
     airborne[: round(0.25 / dt)] = False
     spans = np.flatnonzero(np.diff(np.r_[False, airborne, False])).reshape(-1, 2)
@@ -342,7 +361,7 @@ def measure_five_finger(trace: dict) -> dict:
     force = trace["forces"][round(0.5 / float(trace["dt"])) :]
     if len(force) < 4:
         return {"five_active": False, "all_supported": False}
-    on, off = force > 0.2, force <= 0.1
+    on, off = force > TIP_SUPPORT_N, force <= 0.1
     reloads = (off[:-3] & off[1:-2] & on[2:-1] & on[3:]).sum(axis=0)
     duty = on.mean(axis=0)
     share = force.sum(axis=0) / max(float(force.sum()), 1.0e-8)
@@ -360,7 +379,7 @@ def measure_five_finger(trace: dict) -> dict:
     )
 
 
-def measure_walking_contact(trace: dict, min_load: float = 0.2, max_swing: float = 0.50) -> dict:
+def measure_walking_contact(trace: dict, min_load: float = TIP_SUPPORT_N, max_swing: float = 0.50) -> dict:
     """Measure per-digit support during motion and after settling at a stop.
 
     Skip the first 0.5 s. Only two consecutive loaded samples can break a swing. A stop following motion
@@ -377,25 +396,25 @@ def measure_walking_contact(trace: dict, min_load: float = 0.2, max_swing: float
     """
     force = trace["forces"]
     dt = float(trace["dt"])
-    moving = (np.abs(trace["command"]) > 1.0e-5).any(axis=1)
+    moving = _moving_commands(trace["command"])
     if len(moving) != len(force) or force.shape[1] != 5:
         raise ValueError("Expected five ground loads per twist command")
     n = len(moving)
     moving_mask = moving.copy()
     moving_mask[: round(0.5 / dt)] = False
     loaded = force > min_load
+    # A one-frame impulse cannot establish sustained support or interrupt a long swing.
+    # Pair samples before splitting the episode, since a contact can continue across a command change.
+    adjacent = loaded[1:] & loaded[:-1]
+    supported = np.zeros_like(loaded)
+    supported[:-1] |= adjacent
+    supported[1:] |= adjacent
     spans = np.flatnonzero(np.diff(np.r_[False, moving_mask, False])).reshape(-1, 2)
     gaps = np.zeros(5, dtype=np.int64)
-    # A one-frame impulse cannot establish sustained support or interrupt a long swing.
     for start, end in spans:
-        contact = loaded[start:end]
-        adjacent = contact[1:] & contact[:-1]
-        supported = np.zeros_like(contact)
-        supported[:-1] |= adjacent
-        supported[1:] |= adjacent
         for digit in range(5):
-            hits = np.flatnonzero(supported[:, digit])
-            gaps[digit] = max(gaps[digit], np.diff(np.r_[-1, hits, len(contact)]).max() - 1)
+            hits = np.flatnonzero(supported[start:end, digit])
+            gaps[digit] = max(gaps[digit], np.diff(np.r_[-1, hits, end - start]).max() - 1)
     moving_force = force[moving_mask]
     duty = loaded[moving_mask].sum(0) / max(len(moving_force), 1)
     share = moving_force.sum(0) / max(float(moving_force.sum()), 1.0e-8)
@@ -487,7 +506,7 @@ def evaluate_trace(task: str, trace: dict, *, course: bool = False) -> dict:
         result["five_finger_contact"] = measure_walking_contact(trace)
     elif task.startswith(("Flip", "Recovery")):
         force = trace["forces"][-round(0.5 / float(trace["dt"])) :]
-        duty = (force > 0.2).mean(axis=0)
+        duty = (force > TIP_SUPPORT_N).mean(axis=0)
         result.update(loaded_fraction=duty.tolist(), all_supported=bool(duty.min() >= 0.5))
     initial = np.concatenate([trace[k][0] for k in ("position", "xyzw", "joints", "linear", "angular")])
     result["initial_state_sha256"] = hashlib.sha256(initial.tobytes()).hexdigest()
@@ -587,7 +606,7 @@ def check_motion(m: dict) -> tuple[str, bool]:
     if m.get("course"):
         return "completed", m["timeout"] and m["seconds"] >= 19.99
     if "command_m_s" in m:
-        if not (m["command_m_s"] or m["lateral_command_m_s"] or m["yaw_command_rad_s"]):
+        if not _moving_commands(np.array([m["command_m_s"], m["lateral_command_m_s"], m["yaw_command_rad_s"]])):
             return "stood", (
                 not m["terminated"]
                 and m["seconds"] >= 7.99

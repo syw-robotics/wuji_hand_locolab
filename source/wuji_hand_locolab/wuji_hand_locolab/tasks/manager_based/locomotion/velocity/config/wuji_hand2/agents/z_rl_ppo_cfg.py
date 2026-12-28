@@ -18,7 +18,7 @@ class WujiHand2LocoPPORunnerCfg(ZRlOnPolicyRunnerCfg):
     """Train separate actor and critic networks with observation normalization and a fixed learning rate."""
 
     check_for_nan = True
-    num_steps_per_env = 32
+    num_steps_per_env = 24
     max_iterations = 10000
     save_interval = 500
     run_name = "wh120_hand_loco"
@@ -50,6 +50,7 @@ class WujiHand2LocoPPORunnerCfg(ZRlOnPolicyRunnerCfg):
 
 @configclass
 class WujiHand2OmniPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
+    num_steps_per_env = 32
     experiment_name = "wuji_hand2_omni"
     max_iterations = 10001
     save_interval = 200
@@ -61,7 +62,6 @@ class WujiHand2BipedPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
 
     experiment_name = preset(default="wuji_hand2_biped_im", im="wuji_hand2_biped_im", mr="wuji_hand2_biped_mr")
     run_name = "biped"
-    num_steps_per_env = 24
     max_iterations = 4001
     save_interval = 200
 
@@ -79,7 +79,6 @@ class WujiHand2PushPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
 
     experiment_name = "wuji_hand2_push_cube"
     run_name = "push_cube"
-    num_steps_per_env = 24
     max_iterations = 101
     save_interval = 100
 

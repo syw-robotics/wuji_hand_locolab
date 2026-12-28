@@ -25,9 +25,9 @@ def test_walking_action_filter(suffix):
     assert runner.experiment_name == "wuji_hand2_omni"
     assert env.actions.joint_pos.alpha == 0.32
     assert env.actions.joint_pos.joint_names == JOINT_NAMES
-    assert env.rewards.joint_acc.func is loco_mdp.joint_acc_l2
-    assert env.rewards.smoothness.func is loco_mdp.action_smoothness_l2
-    assert env.rewards.smoothness.weight < 0 and env.rewards.joint_acc.weight < 0
+    assert env.rewards.track_lin_vel_xy_exp.func is loco_mdp.track_lin_vel_xy_exp
+    assert env.rewards.track_ang_vel_z_exp.func is loco_mdp.track_ang_vel_z_exp
+    assert env.rewards.action_rate_l2.weight < 0
 
 
 @pytest.mark.parametrize("task", registered_tasks())
@@ -142,7 +142,7 @@ def test_push_reuses_cube_and_resets_it_each_episode(suffix):
     assert cfg.events.reset_object.params["asset_cfg"].name == "object"
     assert cfg.observations.policy.cube.func is cfg.observations.critic.cube.func is object_pos_b
     assert cfg.rewards.cube_speed.params["asset_cfg"].name == "object"
-    assert cfg.rewards.dof_pos_limits.weight == -30.0
+    assert cfg.rewards.joint_pos_limits.weight == -30.0
     assert cfg.rewards.action_l2.weight == -0.2
     assert cfg.commands.twist.ranges.lin_vel_x == (0.14, 0.14)
     assert cfg.curriculum is None
@@ -203,22 +203,62 @@ def test_roll_playback_restores_motor_update_rate(tmp_path, direction):
         cfg.restore_checkpoint(checkpoint, [], for_play=True)
 
 
+@pytest.mark.parametrize(
+    "task,preset",
+    [
+        ("Velocity-Omni", None),
+        ("Velocity-Biped", "im"),
+        ("Push-Cube", None),
+        ("Recovery-Side", None),
+        ("Flip", "forward"),
+        ("Flip", "side"),
+        ("Jump", None),
+        ("Jump", "long"),
+        ("Jump", "turn"),
+        ("Balance", None),
+        ("Balance", "wave"),
+        ("Balance", "sway"),
+    ],
+)
+def test_demo_playback_fields(task, preset):
+    """A bundled policy should never silently depend on a future training default."""
+    from isaaclab.utils.io import load_yaml
+
+    overrides = [f"presets={preset}"] if preset else []
+    env, runner = resolve_task_config(f"{task}-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=overrides)
+    root = Path(__file__).resolve().parents[1] / "logs" / "z_rl" / runner.experiment_name
+    (checkpoint,) = root.glob("*_demo/model_*.pt")
+    saved = load_yaml(str(checkpoint.parent / "params/env.yaml"))
+    env.restore_checkpoint(checkpoint, [], for_play=True)
+    resolved = env.to_dict()
+    for path in env._playback_fields():
+        *parents, field = path.split(".")
+        target, settings = resolved, saved
+        for name in parents:
+            target = target[name]
+            settings = settings.get(name, {})
+        if field in target:
+            assert field in settings, path
+    assert env.decimation * env.sim.dt == pytest.approx(0.02)
+
+
 def test_bundled_walking_demo():
     """The registered experiment must locate the weights, control settings and command sequence together."""
     cfg, runner = resolve_task_config("Velocity-Omni-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
     root = Path(__file__).resolve().parents[1] / "logs" / "z_rl" / runner.experiment_name
-    run = root / "2026-12-23_14-11-15_newton_mjwarp"
-    checkpoint = run / "model_3700.pt"
+    run = root / "2026-12-28_demo"
+    checkpoint = run / "model_15.pt"
     assert checkpoint.is_file()
     cfg.restore_checkpoint(checkpoint, [], for_play=True)
-    assert cfg.actions.joint_pos.alpha == pytest.approx(0.4245232)
-    assert cfg.actions.joint_pos.stand_alpha == 0
+    assert cfg.actions.joint_pos.alpha == pytest.approx(0.41226211)
+    assert cfg.actions.joint_pos.stand_alpha == pytest.approx(0.216)
     policy = cfg.observations.policy
     for term in (policy.projected_gravity, policy.base_ang_vel):
         assert term.delay_min_lag == term.delay_max_lag == 1
     dt = cfg.sim.dt * cfg.decimation
     assert dt == pytest.approx(0.02)
-    assert load_command_course(run / "course.csv", 1, dt).shape == (1000, 1, 3)
+    for name in ("course.csv", "desk.csv"):
+        assert load_command_course(run / name, 1, dt).shape == (1000, 1, 3)
 
 
 def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path):

@@ -252,6 +252,27 @@ def test_omni_commands_in_initial_heading_frame(mode, twist):
         assert not scoring.walked(score | {"lateral_m": 0.0})
 
 
+def test_tracking_in_motion_counts_initial_steps_and_pivots_without_idle_frames():
+    trace = walking_trace(100)
+    trace["xyzw"][:, 3] = 1.0
+    task = "Velocity-Omni-WujiHand2"
+    score = scoring.metrics(task, trace)
+    assert score["command_axis_mae_m_s"] is None
+    assert score["moving_planar_mae_m_s"] is None and score["moving_yaw_mae_rad_s"] is None
+    trace["action"] = np.zeros((100, 20))
+    trace["action"][50:] = 1.1
+    trace["command"][:25, 0] = -0.1
+    trace["command"][25:50, 2] = 0.3
+    score = scoring.metrics(task, trace)
+    assert score["planar_mae_m_s"] == pytest.approx(0.025)
+    assert score["yaw_mae_rad_s"] == pytest.approx(0.075)
+    assert score["action_clip_fraction"] == pytest.approx(0.5)
+    assert score["moving_action_clip_fraction"] == 0.0
+    assert score["command_axis_mae_m_s"] == pytest.approx(0.1)
+    assert score["moving_planar_mae_m_s"] == pytest.approx(0.05)
+    assert score["moving_yaw_mae_rad_s"] == pytest.approx(0.15)
+
+
 def test_stationary_command_requires_all_five_digits_after_settling():
     trace = walking_trace(400)
     trace["xyzw"][:, 3] = 1.0
@@ -262,6 +283,9 @@ def test_stationary_command_requires_all_five_digits_after_settling():
     score = scoring.evaluate_trace(task, trace)
     for change in (dict(terminated=True), dict(max_radius_m=0.4), dict(yaw_rad=0.3)):
         assert scoring.check_motion(score | change) == ("stood", False)
+    # The standing controller holds still up to and including 1e-5.
+    assert scoring.check_motion(score | {"yaw_command_rad_s": 1.0e-5}) == ("stood", True)
+    assert scoring.check_motion(score | {"yaw_command_rad_s": 1.1e-5})[0] == "walked"
     trace["forces"][100, 4] = 0.0
     assert scoring.check_motion(scoring.evaluate_trace(task, trace)) == ("stood", False)
 
@@ -418,6 +442,34 @@ def test_five_finger_support_counts_pivot_and_only_real_stops():
     assert m["moving_frames"] == 150 and m["max_gap_s"][2] == 1.2 and not m["participated"]
     forces[300, 3] = 0.0
     assert scoring.measure_walking_contact(trace)["stopped_all"] < 1
+    # Resuming after 1 s leaves 25 scored frames. One frame less does not count as a stop.
+    for resume, count in ((300, 1), (299, 0)):
+        command[resume:, 2] = 0.42
+        m = scoring.measure_walking_contact(trace)
+        assert m["stop_count"] == count and m["stopped_frames"] == 25 * count
+    assert m["stopped_all"] is None and m["stopped_duty"] is None
+
+
+@pytest.mark.parametrize("lift", [25, 26, 274, 275])
+def test_half_second_swing_is_allowed_next_to_a_stop_or_the_skipped_start(lift):
+    trace = walking_trace(350)
+    trace["command"][:300, 0] = 0.1
+    trace["forces"][:] = 1.0
+    trace["forces"][lift : lift + 25, 2] = 0.0
+    m = scoring.measure_walking_contact(trace)
+    assert m["max_gap_s"][2] == 0.5 and m["participated"]
+    trace["forces"][100:126, 1] = 0.0
+    assert not scoring.measure_walking_contact(trace)["participated"]
+
+
+@pytest.mark.parametrize("load,frames,passed", [(1.0, 3, True), (2.0, 2, False), (0.25, 8, False)])
+def test_participation_requires_both_contact_time_and_load_share(load, frames, passed):
+    trace = walking_trace(400)
+    trace["command"][:, 0] = 0.1
+    trace["forces"][:] = 1.0
+    trace["forces"][:, 3] = load * (np.arange(400) % 25 < frames)
+    m = scoring.measure_walking_contact(trace)
+    assert max(m["max_gap_s"]) <= 0.5 and m["participated"] == passed
 
 
 def test_jump_requires_whole_hand_flight_com_rise_and_stable_landing():

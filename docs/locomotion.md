@@ -18,7 +18,7 @@ Each task has one training ID and a matching LocoLab `-Play` environment. Pass t
 | `Flip-WujiHand2` | Roll over the palm and regain fingertip support | `forward` or `side` |
 | `Recovery-Side-WujiHand2` | Stand up from a side fall | — |
 
-The finger pairs, jump targets, balance targets and roll axes use separate policies. The presets select their checkpoint directories. Adjust swing height with `env.rewards.clearance.params.height` and the curl schedule with `env.curriculum.free_motion.params.steps`. To train Omni with explicit finger participation and velocity penalties, set `env.rewards.participation.weight=2.0 env.rewards.twist_error.weight=-0.65`.
+The finger pairs, jump targets, balance targets and roll axes use separate policies. The presets select their checkpoint directories. Adjust swing height with `env.rewards.clearance.params.height` and the curl schedule with `env.curriculum.free_motion.params.steps`.
 
 ## Demo commands
 
@@ -30,15 +30,15 @@ The five examples below use **one Omni checkpoint**. They change only the body-f
 | Reverse | `--twist -0.09 0 0` |
 | Sidestep | `--twist 0 0.08 0` |
 | Turn in place | `--twist 0 0 0.42` |
-| Follow an arc | `--twist 0.10 0 0.38` |
+| Follow an arc | `--twist 0.06 0 0.19` |
 
-To check standing from a fixed start, use `--twist 0 0 0`. The `stood` check requires all five fingers to stay loaded after the first 0.5 s, planar drift within 3 cm and net rotation within 0.1 rad. For a stop after walking, use the [comparison course](#replay-the-walking-demo). The bundled policy can still step in place during zero commands.
+To check standing from a fixed start, use `--twist 0 0 0`. The `stood` check requires all five fingers to stay loaded after the first 0.5 s, planar drift within 3 cm and net rotation within 0.1 rad. For a stop after walking, use the [comparison course](#replay-the-walking-demo). The bundled controller has a dedicated standing target.
 
 | Reverse | Sidestep | Turn in place |
 | :---: | :---: | :---: |
 | ![Reverse](media/reverse.webp) | ![Sidestep](media/strafe.webp) | ![Turn](media/pivot.webp) |
 
-The [middle and ring finger variant](media/middle-ring.webp) uses the same Biped task with `presets=mr`.
+The [middle and ring finger variant](media/middle-ring.webp) uses the same Biped task with `presets=mr`. Only the index–middle weights are bundled.
 
 ## Train and play
 
@@ -52,20 +52,20 @@ python -m locolab.entrypoints.z_rl.play --task "$task" presets=mr --physics newt
 
 To play a specific checkpoint, pass `--checkpoint /path/to/model.pt`. The [walking checkpoint](#replay-the-walking-demo) is stored in Git LFS.
 
-Keep the run's `params/env.yaml` beside the checkpoint. Both LocoLab’s play command and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, soft joint limits, per-joint target bounds, action scales and offsets, filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. If the file is missing, specify the necessary overrides yourself. The rollout tool restores the same saved playback fields for `--train_env_cfg` while keeping the training environment’s noise and dynamics randomization.
+Keep the run's `params/env.yaml` beside the checkpoint. Both LocoLab’s play command and the rollout tool load the actor and iteration through Z-RL. LocoLab's `restore_checkpoint` hook restores the joint pose, soft joint limits, per-joint target bounds, action scales and offsets, filters, motor speed limits, standing and landing settings, IMU delays and gait period. Play keeps its own reset events, commands and noise settings. Explicit Hydra overrides take precedence. If the file is missing, supply the missing settings explicitly. The recorder warns and writes a null `env_yaml_sha256` in that case. The rollout tool restores the same saved playback fields for `--train_env_cfg` while keeping the training environment’s noise and dynamics randomization.
 
 Add `--export_onnx` to the play command to write the normalized actor to `exported/policy.onnx` beside the checkpoint. For locomotion, keep the control settings with the actor. Cube reorientation has its own wuji-mjlab deployment format.
 
 ### Replay the walking demo
 
-The [video](media/omni-comparison.mp4) pairs Jiang Xiangrui’s desk recording and the Wuji Spider carpet demo with two views of the same simulated rollout. The [walking checkpoint](../logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp/model_3700.pt) controls the simulated hand throughout, including stops. The policy follows a fixed [velocity sequence](../logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp/course.csv) independent of the hardware footage.
+The [comparison](media/omni-comparison.mp4) uses seconds 3–23 of Jiang Xiangrui’s desk video and one continuous simulated episode. We chose the [body-frame commands](../logs/z_rl/wuji_hand2_omni/2026-12-28_demo/desk.csv) and camera angle for visual similarity. The simulation receives only velocity targets and simulated sensor readings. No hardware poses enter the controller or renderer. Both clips run at their recorded speed.
 
-From the repository root, fetch the weights and launch the viewer.
+From the repository root, fetch the weights. The interactive viewer samples random commands. Use the recording command below for the desk sequence.
 
 ```bash
-run=logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp
-git lfs pull --include="$run/model_3700.pt"
-python -m locolab.entrypoints.z_rl.play --task Velocity-Omni-WujiHand2 --checkpoint "$run/model_3700.pt" \
+run=logs/z_rl/wuji_hand2_omni/2026-12-28_demo
+git lfs pull --include="$run/model_15.pt"
+python -m locolab.entrypoints.z_rl.play --task Velocity-Omni-WujiHand2 --checkpoint "$run/model_15.pt" \
     --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
@@ -73,11 +73,13 @@ To repeat the 20-second sequence with the standard camera, use the [rollout tool
 
 ```bash
 python scripts/tools/record_hand_rollout.py --task Velocity-Omni-WujiHand2 \
-    --checkpoint "$run/model_3700.pt" --course-file "$run/course.csv" \
-    --physics newton_mjwarp --viz none --seed 31415 --output outputs/omni-comparison
+    --checkpoint "$run/model_15.pt" --course-file "$run/desk.csv" \
+    --physics newton_mjwarp --viz none --num_envs 1 --seed 31415 --clean --output outputs/omni-comparison
 ```
 
-Keep [`params/env.yaml`](../logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp/params/env.yaml) beside the weights. It contains joint offsets, per-finger scales and action smoothing calibrated in simulation. The smoothing coefficient is 0.424523 during playback and was 0.404235 during training. The standing preset is disabled (`stand_alpha: 0`). Projected gravity and angular velocity lag by one 20 ms control step.
+Keep [`params/env.yaml`](../logs/z_rl/wuji_hand2_omni/2026-12-28_demo/params/env.yaml) beside the weights. It contains joint offsets, per-finger scales and action smoothing calibrated in simulation. The controller filters moving targets with coefficient 0.41226. At zero command it discards the actor output and filters the saved standing target with coefficient 0.216. This covers 4 of the 20 seconds in the video. Projected gravity and angular velocity lag by one control step.
+
+Use [course.csv](../logs/z_rl/wuji_hand2_omni/2026-12-28_demo/course.csv) for the standard tracking test. It includes straight travel, reversal, strafing, combined travel and yaw, turning in place and two scored stops. The [results](evaluation.md#walking-and-stopping) distinguish this test from the desk demo.
 
 ### Control timing
 
@@ -116,7 +118,7 @@ For a batch, add `--num_envs 256 --no-video` (`--trials` is an alias for `--num_
 
 For Omni, choose a [fixed twist](#demo-commands), `--course` for four random five-second commands or `--course-file path/to/course.csv` for a shared 20-second sequence. Seed 24 includes a stop in the second interval of a single random trial. Omit command flags for the other tasks. Add `--clean` for a video without overlays.
 
-Use the CSV header `duration_s,vx_m_s,vy_m_s,yaw_rad_s` and one row per constant body-frame command. Each duration must be a positive multiple of the control period. The file supplies velocity targets only. The policy still computes every action from the simulated observations.
+Use the CSV header `duration_s,vx_m_s,vy_m_s,yaw_rad_s` and one row per constant body-frame command. Each duration must be a positive multiple of the control period. The file supplies velocity targets only. The policy reads simulated observations. An enabled standing controller replaces the policy target whenever the command is zero.
 
 ### Check a jump or a cube push
 
@@ -142,7 +144,7 @@ Each target has two one-second cycles between 0.5 and 2.5 s. Score the full thre
 
 ### Check a ground roll
 
-Set `CHECKPOINT` to a forward-roll policy, or use `presets=side` with a side-roll policy. Keep the corresponding `params/env.yaml` beside the checkpoint. The gallery uses Z-RL actors refined through distillation and population search in simulation. The playback settings include the 1 ms physics step and 20 ms IMU delay described above. The soft range changes both the normalized observations and the targets. Optional `actions.joint_pos.clip` bounds in radians further restrict targets before smoothing.
+Set `CHECKPOINT` to a forward-roll policy, or use `presets=side` with a side-roll policy. Keep the corresponding `params/env.yaml` beside the checkpoint. The [roll actors](evaluation.md#checkpoint-provenance) were refined in simulation. The playback settings include the 1 ms physics step and 20 ms IMU delay described above. The soft range changes both the normalized observations and the targets. Optional `actions.joint_pos.clip` bounds in radians further restrict targets before smoothing.
 
 ```bash
 python scripts/tools/record_hand_rollout.py --task Flip-WujiHand2 --checkpoint "$CHECKPOINT" \
@@ -153,7 +155,7 @@ For a stress test, add `--train_env_cfg` to the recording command and use a sepa
 
 To isolate the contribution of motor strength, repeat the stress test with the same seed and batch size and pass `env.events.robot_effort_limits.params.scale_range=[1.0,1.0]`. This keeps the nominal torque limits and the torque-speed curve. Compare the full batches, since the video shows only the selected trial.
 
-Inspect `trials.json` for the whole batch. A roll passes `landed` only if it completes one turn over the palm, settles on the fingertips and stays within the model's joint position limits. Older traces without limit measurements cannot pass this check.
+Inspect `trials.json` for the whole batch. A roll passes `landed` only if it completes one turn over the palm, settles on the fingertips and stays within the model's joint position limits. The turn must be within 0.09 rotations by gravity and within 0.24 rotations by integrated motion around the requested body axis. The recorder checks palm contact at the control rate from 0.5 to 1.5 s. Older traces without limit measurements cannot pass this check.
 
 - `min_joint_margin_deg` is the smallest distance to either joint limit across all 20 joints. The recorder checks the initial pose and every physics step, including the step before reset. A negative value means the joint crossed a limit.
 - `joint_limit_steps` counts 20 ms control intervals with at least one excursion. `first_joint_limit_step` gives the first affected interval or null. `min_margin_joint` and `min_margin_step` identify the joint and interval with the smallest margin, which can occur later. Steps and SDK joint indices start at zero. The per-joint minima are stored in `trace.npz` as `joint_margin` in radians.
@@ -169,7 +171,9 @@ In `metrics.json`, check `planar_mae_m_s` and `yaw_mae_rad_s` for tracking error
 - **Stopping** — Score stops of at least 1 s following motion. Allow 0.5 s to settle after the command reaches zero. All five digits must exceed 0.2 N in every scored frame. The target is `stopped_all = 1.0`. A null value means there was no qualifying stop. Use `stopped_duty` to identify individual fingers that lifted.
 - **Upright walking** — Check alternating steps on the designated pair, contact on other links and motion of the three unused fingers.
 
-The five-finger support reward is opt-in through `env.rewards.five_finger_support.weight`. A nonzero `env.actions.joint_pos.stand_alpha` enables a separate standing target.
+Omni and Push share 11 LocoLab terms and one support term. The support term rewards repeated contact on each digit in motion and simultaneous support at rest. Its default weight is 5.4. Set `env.rewards.five_finger_support.weight=0` to disable it. The separate standing controller is active only when `env.actions.joint_pos.stand_alpha` is positive. The bundled Omni checkpoint enables it. Fresh training defaults to policy control throughout.
+
+The recorder reports both full-episode error and `moving_planar_mae_m_s` / `moving_yaw_mae_rad_s` for frames with a nonzero command, including starts and pure turns. All three command magnitudes must be at most 1e−5 for a frame to count as standing. The moving errors and `moving_action_clip_fraction` are null if no movement was requested. The projected error `command_axis_mae_m_s` only includes translation commands and is null for a pure turn or a stationary trial.
 
 ## Implementation
 

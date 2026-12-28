@@ -64,38 +64,35 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
         self.play_mode()
         self.scene.num_envs = 1
 
-    def _playback_fields(self):
-        """Yield the saved fields that affect the policy's inputs and actuator targets."""
-        yield "", vars(self), ("decimation",)
-        yield "sim", vars(self.sim), ("dt", "render_interval")
-        # JointPositionAction uses the initial joint angles when use_default_offset is set.
-        yield "scene.robot.init_state", vars(self.scene.robot.init_state), ("joint_pos",)
-        # Both normalized encoder readings and position targets depend on the soft range.
-        yield "scene.robot", vars(self.scene.robot), ("soft_joint_pos_limit_factor",)
-        velocity = self.observations.policy.joint_vel
-        yield "observations.policy.joint_vel", vars(velocity), ("scale",)
-        yield "observations.policy.joint_vel.params", velocity.params, ("lowpass_cutoff_hz",)
-        yield (
-            "actions.joint_pos",
-            vars(self.actions.joint_pos),
-            (
-                "scale",
-                "clip",
-                "offset",
-                "use_default_offset",
-                "alpha",
-                "digit_scale",
-                "stand_alpha",
-                "stand_offset",
-                "no_load_speed",
-                "settle_start_s",
-                "settle_duration_s",
-                "settle_residual",
-            ),
+    def _playback_fields(self) -> tuple[str, ...]:
+        """List the saved fields that affect the policy's inputs and actuator targets."""
+        return (
+            "decimation",
+            "sim.dt",
+            "sim.render_interval",
+            # JointPositionAction uses the initial joint angles when use_default_offset is set.
+            "scene.robot.init_state.joint_pos",
+            # Both normalized encoder readings and position targets depend on the soft range.
+            "scene.robot.soft_joint_pos_limit_factor",
+            "observations.policy.joint_vel.scale",
+            "observations.policy.joint_vel.params.lowpass_cutoff_hz",
+            "actions.joint_pos.scale",
+            "actions.joint_pos.clip",
+            "actions.joint_pos.offset",
+            "actions.joint_pos.use_default_offset",
+            "actions.joint_pos.alpha",
+            "actions.joint_pos.digit_scale",
+            "actions.joint_pos.stand_alpha",
+            "actions.joint_pos.stand_offset",
+            "actions.joint_pos.no_load_speed",
+            "actions.joint_pos.settle_start_s",
+            "actions.joint_pos.settle_duration_s",
+            "actions.joint_pos.settle_residual",
+            "observations.policy.projected_gravity.delay_min_lag",
+            "observations.policy.projected_gravity.delay_max_lag",
+            "observations.policy.base_ang_vel.delay_min_lag",
+            "observations.policy.base_ang_vel.delay_max_lag",
         )
-        for name in ("projected_gravity", "base_ang_vel"):
-            term = getattr(self.observations.policy, name)
-            yield f"observations.policy.{name}", vars(term), ("delay_min_lag", "delay_max_lag")
 
     def restore_checkpoint(
         self, checkpoint: str | Path | list[Path], hydra_args: list[str], *, for_play: bool = False
@@ -128,20 +125,22 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
             return None
         overrides = {arg.lstrip("+").partition("=")[0] for arg in hydra_args}
         changes = []
-        for section, target, fields in self._playback_fields():
-            sources = configs
-            for key in filter(None, section.split(".")):
+        for path in self._playback_fields():
+            *parents, field = path.split(".")
+            target, sources = vars(self), configs
+            for key in parents:
+                # Term parameters are dictionaries inside the config objects.
+                target = target[key] if isinstance(target[key], dict) else vars(target[key])
                 sources = [source.get(key) or {} for source in sources]
-            for field in fields:
-                if field not in target:
-                    continue
-                name = f"env.{section}.{field}" if section else f"env.{field}"
-                if any(key == name or key.startswith(name + ".") or name.startswith(key + ".") for key in overrides):
-                    continue
-                values = [source.get(field, target[field]) for source in sources]
-                if any(value != values[0] for value in values[1:]):
-                    raise ValueError(f"Checkpoints disagree on {name}. Record them separately or override that field.")
-                changes.append((target, field, values[0]))
+            if field not in target:
+                continue
+            name = f"env.{path}"
+            if any(key == name or key.startswith(name + ".") or name.startswith(key + ".") for key in overrides):
+                continue
+            values = [source.get(field, target[field]) for source in sources]
+            if any(value != values[0] for value in values[1:]):
+                raise ValueError(f"Checkpoints disagree on {name}. Record them separately or override that field.")
+            changes.append((target, field, values[0]))
         for target, field, value in changes:
             target[field] = value
         return {"actor": True, "iteration": True}

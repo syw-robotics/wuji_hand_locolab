@@ -82,57 +82,11 @@ def fingertip_pos_b(env: ManagerBasedRLEnv, sites_name: str = "sites") -> torch.
     return env.scene[sites_name].data.target_pos_source.torch.flatten(1)
 
 
-def _cross_2d(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
-
-
 def center_of_mass(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg = ROBOT) -> torch.Tensor:
     """World position of the entire hand's center of mass, including randomized link masses."""
     data = env.scene[asset_cfg.name].data
     mass = data.body_mass.torch.unsqueeze(-1)
     return (data.body_com_pos_w.torch * mass).sum(dim=1) / mass.sum(dim=1)
-
-
-def support_margin(
-    env: ManagerBasedRLEnv,
-    sensor_cfg: SceneEntityCfg,
-    support_radius: float,
-    pairs: torch.Tensor,
-    asset_cfg: SceneEntityCfg = ROBOT,
-    sites_name: str = "sites",
-) -> torch.Tensor:
-    """Signed distance from the hand's center of mass to the edge of its support region [m], positive inside.
-
-    All points are projected onto the ground plane. Three or more tips in contact support their convex hull, two
-    support everything within ``support_radius`` [m] of the segment between them, and one everything within that
-    radius. Without contact, the margin is ``-support_radius``. Beyond a corner of the hull, the distance is taken to
-    an edge line and understates the true one.
-
-    ``pairs`` lists each pair of tip indices once, shape (2, num_pairs). The result has shape (num_envs, 1).
-    """
-    points = env.scene[sites_name].data.target_pos_w.torch[..., :2]
-    contact = fingertip_contact(env, sensor_cfg) > 0
-    com = center_of_mass(env, asset_cfg)[:, :2]
-
-    count = contact.sum(dim=-1)
-    centroid = (points * contact.unsqueeze(-1)).sum(dim=1) / count.clamp(min=1).unsqueeze(-1)
-    i, j = pairs.unbind()
-    start = points[:, i]
-    edge = points[:, j] - start
-    edge_len = edge.norm(dim=-1).clamp(min=1.0e-6)
-    orient = torch.where(_cross_2d(edge, centroid.unsqueeze(1) - start) >= 0.0, 1.0, -1.0)
-    side = _cross_2d(edge.unsqueeze(2), points.unsqueeze(1) - start.unsqueeze(2)) * orient.unsqueeze(-1)
-    both = contact[:, i] & contact[:, j]
-    hull = both & torch.where(contact.unsqueeze(1), side >= -1.0e-6, True).all(dim=-1) & (edge_len > 1.0e-5)
-    polygon_margin = (_cross_2d(edge, com.unsqueeze(1) - start) * orient / edge_len).masked_fill(~hull, torch.inf)
-
-    t = ((com.unsqueeze(1) - start) * edge).sum(dim=-1) / edge.square().sum(dim=-1).clamp(min=1.0e-8)
-    closest = start + t.clamp(0.0, 1.0).unsqueeze(-1) * edge
-    segment_dist = (com.unsqueeze(1) - closest).norm(dim=-1).masked_fill(~both, torch.inf).amin(dim=1)
-    degenerate = torch.where(count == 2, support_radius - segment_dist, support_radius - (com - centroid).norm(dim=-1))
-    degenerate = torch.where(count > 0, degenerate, torch.full_like(degenerate, -support_radius))
-    margin = torch.where((count >= 3) & hull.any(dim=1), polygon_margin.amin(dim=1), degenerate)
-    return margin.unsqueeze(-1)
 
 
 def encoder_joint_pos_normalized(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:
@@ -162,7 +116,7 @@ class JointVelFiniteDifference(ManagerTermBase):
         self._alpha = env.step_dt / (env.step_dt + 1.0 / (2.0 * math.pi * float(cfg.params["lowpass_cutoff_hz"])))
         self._prev = self._joint_pos().clone()
         self._vel = torch.zeros_like(self._prev)
-        self._fresh = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
+        # Episode step of the last update, or -1 before the first sample after a reset.
         self._step = torch.full((env.num_envs,), -1, dtype=torch.long, device=env.device)
 
     def _joint_pos(self) -> torch.Tensor:
@@ -170,18 +124,15 @@ class JointVelFiniteDifference(ManagerTermBase):
 
     def reset(self, env_ids=None) -> None:
         """Start the next difference at the new reset pose with zero velocity."""
-        index_fill_(self._fresh, env_ids, True)
+        index_fill_(self._step, env_ids, -1)
 
     def __call__(self, env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg, lowpass_cutoff_hz: float) -> torch.Tensor:
         """Update the estimate at most once per control step and return angular velocities in rad/s."""
         q = self._joint_pos()
-        fresh = self._fresh.unsqueeze(1)
-        prev = torch.where(fresh, q, self._prev)
-        vel = torch.where(fresh, 0.0, self._vel)
-        vel = self._alpha * (q - prev) / env.step_dt + (1.0 - self._alpha) * vel
-        due = fresh | (self._step != env.episode_length_buf).unsqueeze(1)
+        vel = self._alpha * (q - self._prev) / env.step_dt + (1.0 - self._alpha) * self._vel
+        vel = torch.where((self._step < 0).unsqueeze(1), 0.0, vel)
+        due = (self._step != env.episode_length_buf).unsqueeze(1)
         self._vel.copy_(torch.where(due, vel, self._vel))
         self._prev.copy_(torch.where(due, q, self._prev))
         self._step.copy_(env.episode_length_buf)
-        self._fresh.zero_()
         return self._vel

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from isaaclab.envs.mdp import base_pos_z
+from isaaclab.envs.mdp import base_height_l2
 from isaaclab.managers import SceneEntityCfg
 
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.observations import (
@@ -86,8 +86,7 @@ def standing_height(
 ) -> torch.Tensor:
     """Penalize the squared error in root height [m^2], except between ``before_s`` and ``after_s``."""
     time = episode_time(env)
-    error = (target_height - base_pos_z(env, asset_cfg).squeeze(-1)).square()
-    return error * ((time < before_s) | (time > after_s))
+    return base_height_l2(env, target_height, asset_cfg) * ((time < before_s) | (time > after_s))
 
 
 def axis_gravity(env: ManagerBasedRLEnv, axis: int, asset_cfg: SceneEntityCfg = ROBOT) -> torch.Tensor:
@@ -144,16 +143,3 @@ def recovered_support(
     contact = ground_loads(env.scene[sensor_name].data.force_matrix_w.torch) > 0.05
     standing = (episode_time(env) >= after_s) & (upright_alignment(env) > min_upright) & ~palm_on_ground(env)
     return standing * contact.float().sum(dim=1).clamp(max=float(target_tips)) / target_tips
-
-
-def roll_over_palm(
-    env: ManagerBasedRLEnv, window_s: tuple[float, float], sensor_name: str = "palm_contact"
-) -> torch.Tensor:
-    """Reward turning upside down inside ``window_s``, so that rocking back before full inversion earns less.
-
-    The reward grows from 0 when upright to 1 when upside down on the palm, or to 0.75 without palm contact.
-    """
-    time = episode_time(env)
-    active = (time >= window_s[0]) & (time < window_s[1])
-    inverted = (0.5 - 0.5 * upright_alignment(env)).square()
-    return active * inverted * (0.75 + 0.25 * palm_on_ground(env, sensor_name))

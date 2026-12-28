@@ -108,13 +108,15 @@ class WujiHand2BipedEnvCfg(HandBaseEnvCfg):
         if FINGER_PAIRS.get(self.pair) != self.rewards.clearance.params["tip_indices"]:
             raise ValueError("Select the support digits with presets=im or presets=mr.")
 
-    def _playback_fields(self):
+    def _playback_fields(self) -> tuple[str, ...]:
         """Keep the actor, critic and both gait rewards on the clock used in training."""
-        yield from super()._playback_fields()
-        yield "observations.policy.phase.params", self.observations.policy.phase.params, ("period",)
-        yield "observations.critic.phase.params", self.observations.critic.phase.params, ("period",)
-        yield "rewards.gait.params", self.rewards.gait.params, ("period",)
-        yield "rewards.clearance.params", self.rewards.clearance.params, ("period",)
+        return (
+            *super()._playback_fields(),
+            "observations.policy.phase.params.period",
+            "observations.critic.phase.params.period",
+            "rewards.gait.params.period",
+            "rewards.clearance.params.period",
+        )
 
     def configure_play(self) -> None:
         """Keep the final action scales during playback."""

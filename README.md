@@ -9,30 +9,39 @@ This [LocoLab external project](https://github.com/syw-robotics/LocoLab/tree/dev
 ### Omnidirectional walking
 
 <div align="center">
-  <video src="https://github.com/user-attachments/assets/5a28d2b0-3ef9-477a-9bb3-07d2e35689ca" width="800" controls></video>
+  <video src="https://github.com/user-attachments/assets/bca0ca77-ca50-4502-923b-b84d24e4afc7" width="800" controls></video>
 </div>
 
-**Left** · Hardware on a desk and carpet &nbsp; **Right** · Simulation with a 20 ms IMU delay
+**Left** · Jiang Xiangrui’s desk recording &nbsp; **Right** · Omni in simulation with a 20 ms IMU delay
 
-The two camera angles show the same 20-second policy rollout. The hardware clips are visual references. They have no synchronized command logs or confirmed checkpoint ID.
+The hand advances, pauses, backs away and turns. We chose [six simulation commands](logs/z_rl/wuji_hand2_omni/2026-12-28_demo/desk.csv) by eye to match the sequence. Both videos run at real speed. The policy drives 16 seconds of motion. During the two stops (4 seconds total), the controller ignores policy output and holds a saved stance.
 
-[Full video (40 s)](docs/media/omni-comparison.mp4) · [Checkpoint](logs/z_rl/wuji_hand2_omni/2026-12-23_14-11-15_newton_mjwarp/model_3700.pt) · [Replay instructions](docs/locomotion.md#replay-the-walking-demo)
+This comparison is qualitative. We have no synchronized command log or verified checkpoint ID from the hardware run.
+
+[Watch the 20 s video](docs/media/omni-comparison.mp4) · [Inference weights](logs/z_rl/wuji_hand2_omni/2026-12-28_demo/model_15.pt) · [Candidate 15 training history](docs/evaluation.md#checkpoint-provenance) · [Replay](docs/locomotion.md#replay-the-walking-demo) · [Tracking and contact](docs/evaluation.md#walking-and-stopping)
 
 ### Simulation gallery
 
-[Watch all 12 motions](docs/media/locomotion.mp4) · [Checkpoints and evaluation](docs/evaluation.md) · [Seven training tasks](docs/locomotion.md#task-catalog)
-
-Each clip shows a policy running in simulation. Only the comparison above includes hardware footage.
-
-| Jump turn | Cube push | Two-finger walk |
+| Walking an arc | Pushing a cube | Waving |
 | :---: | :---: | :---: |
-| ![The hand rotates in flight and lands on the fingertips](docs/media/jump-turn.webp) | ![The hand approaches and pushes a free cube](docs/media/push-cube.webp) | ![Upright walking on index and middle fingers](docs/media/index-middle.webp) |
-| **Forward roll** | **Index wave** | **Side roll** |
-| ![A forward ground roll over the palm](docs/media/forward-roll.webp) | ![Two lifts of the index finger with ground support](docs/media/wave.webp) | ![A sideways ground roll and return to stance](docs/media/side-roll.webp) |
-| **Forward jump** | **Omnidirectional walk** | **Self-righting** |
-| ![A forward jump from a fingertip stance](docs/media/long-jump.webp) | ![The hand follows a curved path on five fingers](docs/media/omni.webp) | ![The hand recovers from a side fall](docs/media/recovery.webp) |
-| **Fingertip dips** | **Vertical jump** | **Side sway** |
-| ![The mount lowers and rises twice](docs/media/dip.webp) | ![A vertical hop and landing](docs/media/jump.webp) | ![Two cycles of lateral tilt on the fingertips](docs/media/sway.webp) |
+| ![Omni follows a gentle curve](docs/media/omni.webp) | ![The hand walks forward and pushes a free cube](docs/media/push-cube.webp) | ![The index finger rises twice](docs/media/wave.webp) |
+
+[All 12 motions at real speed](docs/media/locomotion.mp4) · [Seven training tasks](docs/locomotion.md#task-catalog) · [Checkpoints and stress tests](docs/evaluation.md)
+
+<details>
+<summary>Balance, two-finger walking, recovery, rolls and jumps</summary>
+
+| Fingertip dips | Side sway | Two-finger walk |
+| :---: | :---: | :---: |
+| ![Fingertip dips](docs/media/dip.webp) | ![Side sway](docs/media/sway.webp) | ![Index and middle fingers alternate](docs/media/index-middle.webp) |
+| **Self-righting** | **Forward roll** | **Side roll** |
+| ![Recovering from a side fall](docs/media/recovery.webp) | ![Forward ground roll](docs/media/forward-roll.webp) | ![Side ground roll](docs/media/side-roll.webp) |
+| **Vertical jump** | **Forward jump** | **Jump turn** |
+| ![Vertical jump](docs/media/jump.webp) | ![Forward jump](docs/media/long-jump.webp) | ![Jump turn](docs/media/jump-turn.webp) |
+
+These are single simulation trials. The rolls remain sensitive to contact and motor randomization. Some motions exceed motor no-load speed in simulation.
+
+</details>
 
 ## Cube reorientation
 

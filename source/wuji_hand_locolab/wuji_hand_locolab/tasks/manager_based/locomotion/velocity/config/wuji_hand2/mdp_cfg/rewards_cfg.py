@@ -10,116 +10,48 @@ from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
 from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import STANCE_HEIGHT
 
-from . import COMMAND, FINGERS, GAIT_PERIOD, MAX_SWING_TIPS, STANCE_RATIO, TIP_CONTACT, TIP_LINKS
-
-SUPPORT_RADIUS_M = 0.012
-
-GRACE_STEPS = 3
+from . import COMMAND, GAIT_PERIOD, STANCE_RATIO, TIP_CONTACT, TIP_LINKS
 
 
 @configclass
 class RewardsCfg:
-    """Rewards for following the twist on the fingertips, upright, near the stance and without slipping or jerking."""
+    """LocoLab's legged velocity objective at hand scale, plus one five-finger support target.
 
+    The native tracker follows the mount's center of mass. Its horizontal offset from the palm origin is 15 mm, which
+    changes the measured speed by at most 7 mm/s at the largest yaw command.
+    """
+
+    track_lin_vel_xy_exp = RewardTermCfg(
+        func=loco_mdp.track_lin_vel_xy_exp, weight=12.0, params={"command_name": COMMAND, "std": 0.11}
+    )
+    track_ang_vel_z_exp = RewardTermCfg(
+        func=loco_mdp.track_ang_vel_z_exp, weight=6.5, params={"command_name": COMMAND, "std": 0.25}
+    )
+    stuck_penalty = RewardTermCfg(
+        func=loco_mdp.stuck_penalty, weight=-4.0, params={"command_name": COMMAND, "velocity_threshold": 0.04}
+    )
     five_finger_support = RewardTermCfg(
         func=mdp.FiveFingerSupport,
-        weight=0.0,
+        weight=5.4,
         params={
             "sensor_cfg": TIP_CONTACT,
             "command_name": COMMAND,
             "min_load": 0.2,
-            "target_duty": 0.32,
-            "swing_time": 0.18,
-            "time_constant": 0.32,
+            "target_duty": 0.35,
+            "time_constant": 0.3,
         },
     )
-    weakest_support = RewardTermCfg(
-        func=mdp.WeakestSupport, weight=0.0, params={"sensor_cfg": TIP_CONTACT, "time_constant": 0.48, "target": 0.32}
+    feet_slide = RewardTermCfg(
+        func=loco_mdp.feet_slide, weight=-3.3, params={"sensor_cfg": TIP_CONTACT, "asset_cfg": TIP_LINKS}
     )
-    participation = RewardTermCfg(
-        func=mdp.FingerParticipation,
-        weight=0.0,
-        params={
-            "sensor_cfg": TIP_CONTACT,
-            "min_load": 0.2,
-            "time_constant": 0.4,
-            "min_support": 0.25,
-            "min_release": 0.12,
-        },
-    )
-    twist_error = RewardTermCfg(
-        func=mdp.twist_error, weight=0.0, params={"command_name": COMMAND, "linear_scale": 0.03, "yaw_scale": 0.10}
-    )
-    tip_hover = RewardTermCfg(func=mdp.tip_hover, weight=0.0, params={"free_height": 0.012})
-    track_planar_velocity = RewardTermCfg(
-        func=mdp.track_planar_velocity, weight=4.0, params={"command_name": COMMAND, "std": 0.05}
-    )
-    track_yaw_rate = RewardTermCfg(
-        func=loco_mdp.track_ang_vel_z_exp, weight=1.3, params={"command_name": COMMAND, "std": 0.15}
-    )
-    stance_height = RewardTermCfg(
-        func=mdp.stance_height, weight=0.5, params={"target_height": STANCE_HEIGHT, "std": 0.025}
-    )
-    upright = RewardTermCfg(func=mdp.upright, weight=1.0, params={"std": 0.5})
-    com_over_support = RewardTermCfg(
-        func=mdp.ComOverSupport,
-        weight=1.2,
-        params={"sensor_cfg": TIP_CONTACT, "support_radius": SUPPORT_RADIUS_M, "scale": 0.015},
-    )
-    excess_swing_tips = RewardTermCfg(
-        func=mdp.excess_swing_tips, weight=-4.0, params={"sensor_cfg": TIP_CONTACT, "max_swing_tips": MAX_SWING_TIPS}
-    )
-    air_time = RewardTermCfg(
-        func=mdp.air_time_bonus,
-        weight=0.5,
-        params={
-            "sensor_cfg": TIP_CONTACT,
-            "command_name": COMMAND,
-            "target_time": 0.12,
-            "max_bonus_time": 0.30,
-            "command_threshold": 0.05,
-            "grace_steps": GRACE_STEPS,
-        },
-    )
-    swing_clearance = RewardTermCfg(
-        func=mdp.swing_clearance, weight=-60.0, params={"sensor_cfg": TIP_CONTACT, "target_height": 0.018}
-    )
-    fingertip_slip = RewardTermCfg(
-        func=mdp.stance_slip, weight=-11.0, params={"sensor_cfg": TIP_CONTACT, "tip_cfg": TIP_LINKS}
-    )
-    touchdown_force = RewardTermCfg(
-        func=mdp.touchdown_force,
-        weight=-0.002,
-        params={"sensor_cfg": TIP_CONTACT, "force_threshold": 1.5, "grace_steps": GRACE_STEPS},
-    )
-    pose = RewardTermCfg(func=mdp.posture, weight=0.2, params={"asset_cfg": FINGERS, "std": 0.35})
-    alive = RewardTermCfg(func=loco_mdp.is_alive, weight=0.2)
-    dof_pos_limits = RewardTermCfg(func=loco_mdp.joint_pos_limits, weight=-1.0, params={"asset_cfg": FINGERS})
-    action_rate_l2 = RewardTermCfg(func=loco_mdp.action_rate_l2, weight=-0.06)
-    joint_vel_l2 = RewardTermCfg(func=loco_mdp.joint_vel_l2, weight=-0.0016, params={"asset_cfg": FINGERS})
-    joint_torques_l2 = RewardTermCfg(func=loco_mdp.joint_torques_l2, weight=-5.0e-4, params={"asset_cfg": FINGERS})
-    footsteps = RewardTermCfg(
-        func=mdp.FingertipSteps,
-        weight=0.0,
-        params={"sensor_cfg": TIP_CONTACT, "min_time": 0.08, "min_lift": 0.005, "floor_speed": 0.18},
-    )
-    rocking = RewardTermCfg(func=loco_mdp.ang_vel_xy_l2, weight=0.0)
-    vertical = RewardTermCfg(func=loco_mdp.lin_vel_z_l2, weight=0.0)
-    joint_jerk = RewardTermCfg(func=mdp.JointJerk, weight=0.0, params={"scale": 3000.0})
-    ground_twist = RewardTermCfg(
-        func=mdp.GroundTwistTracking,
-        weight=0.0,
-        params={"command_name": COMMAND, "planar_std": 0.03, "yaw_std": 0.06, "time_constant": 0.5},
-    )
-    smooth_twist = RewardTermCfg(
-        func=mdp.SmoothedTwistTracking,
-        weight=2.5,
-        params={"command_name": COMMAND, "planar_std": 0.04, "yaw_std": 0.12, "time_constant": 0.18},
-    )
-    smoothness = RewardTermCfg(func=loco_mdp.action_smoothness_l2, weight=-0.035)
-    joint_acc = RewardTermCfg(func=loco_mdp.joint_acc_l2, weight=-1.5e-06)
+    lin_vel_z_l2 = RewardTermCfg(func=loco_mdp.lin_vel_z_l2, weight=-13.0)
+    ang_vel_xy_l2 = RewardTermCfg(func=loco_mdp.ang_vel_xy_l2, weight=-0.15)
+    flat_orientation_l2 = RewardTermCfg(func=loco_mdp.flat_orientation_l2, weight=-10.0)
+    joint_pos_limits = RewardTermCfg(func=loco_mdp.joint_pos_limits, weight=-18.0)
+    joint_vel_l2 = RewardTermCfg(func=loco_mdp.joint_vel_l2, weight=-0.00072)
+    joint_torques_l2 = RewardTermCfg(func=loco_mdp.joint_torques_l2, weight=-5.0e-4)
+    action_rate_l2 = RewardTermCfg(func=loco_mdp.action_rate_l2, weight=-0.045)
 
 
 @configclass
@@ -128,12 +60,6 @@ class BipedRewardsCfg:
 
     twist_error = RewardTermCfg(
         func=mdp.twist_error, weight=-0.7, params={"command_name": COMMAND, "linear_scale": 0.025, "yaw_scale": 0.08}
-    )
-    joint_jerk = RewardTermCfg(func=mdp.JointJerk, weight=0.0, params={"scale": 3000.0})
-    ground_twist = RewardTermCfg(
-        func=mdp.GroundTwistTracking,
-        weight=0.0,
-        params={"command_name": COMMAND, "planar_std": 0.025, "yaw_std": 0.06, "time_constant": 2 * GAIT_PERIOD},
     )
     track_planar_velocity = RewardTermCfg(
         func=loco_mdp.track_lin_vel_xy_exp, weight=2.5, params={"command_name": COMMAND, "std": 0.112}

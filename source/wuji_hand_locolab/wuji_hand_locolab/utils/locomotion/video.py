@@ -12,14 +12,14 @@ import cv2
 import numpy as np
 
 from . import FINGER_PAIRS
-from .metrics import TIP_CONTACT_N, heading_change, initial_heading, roll_angle, step_events
+from .metrics import TIP_CONTACT_N, TIP_SUPPORT_N, heading_change, initial_heading, roll_angle, step_events
 
 
-def draw_contacts(image: np.ndarray, forces: np.ndarray, palm: bool) -> None:
+def draw_contacts(image: np.ndarray, forces: np.ndarray, palm: bool, threshold: float) -> None:
     """Draw the contact state of each digit and the palm onto a 1280 x 720 RGB frame in place.
 
     The letters T, I, M, R and L stand for thumb, index, middle, ring and pinky. A digit lights up above
-    ``TIP_CONTACT_N``, the ground load that also counts as contact in ``metrics``.
+    the ground load threshold used by the corresponding measurement.
     """
     dark = (21, 29, 41)
     font = cv2.FONT_HERSHEY_SIMPLEX
@@ -27,7 +27,7 @@ def draw_contacts(image: np.ndarray, forces: np.ndarray, palm: bool) -> None:
     cv2.putText(image, "CONTACT", (804, 679), font, 0.62, (232, 241, 244), 2, cv2.LINE_AA)
     for i, (digit, force) in enumerate(zip("TIMRL", forces, strict=True)):
         x = 923 + 45 * i
-        active = force > TIP_CONTACT_N
+        active = force > threshold
         color = (108, 222, 207) if active else (58, 72, 89)
         cv2.rectangle(image, (x, 655), (x + 35, 688), color, -1)
         width = cv2.getTextSize(digit, font, 0.6, 2)[0][0]
@@ -155,6 +155,7 @@ def render(
     # The free hand travels several times its own length beyond the initial shadow frustum.
     xy = trace["position"][:, :2]
     midpoint = (xy.max(axis=0) + xy.min(axis=0)) / 2
+    model.vis.headlight.ambient[:] = 0.42
     model.stat.center[:2] = midpoint
     model.stat.extent = max(1.2, float(np.linalg.norm(np.ptp(xy, axis=0))) + 0.6)
     data = mujoco.MjData(model)
@@ -166,7 +167,6 @@ def render(
     walk = "command" in trace
     roll = "roll_axis" in trace
     jump = "launch" in trace
-    lateral = False
     if roll:
         axis = int(trace["roll_axis"])
         title = "Side roll" if axis == 0 else "Forward roll"
@@ -180,25 +180,33 @@ def render(
         title = {"IM": "Index + middle", "MR": "Middle + ring"}[str(trace["pair"])]
     elif walk:
         title = "Omnidirectional walk"
-        vx, vy, _ = trace["command"][0]
-        lateral = abs(vy) > abs(vx) and np.all(trace["command"] == trace["command"][0])
     else:
         title = "Self-righting"
+    threshold = 0.1 if biped else TIP_SUPPORT_N if walk else TIP_CONTACT_N
     yaw = np.rad2deg(heading_change(trace)) if walk else None
+    if walk or jump:
+        # Include fingertips when framing takeoff, landing and standing poses.
+        bounds = np.vstack((xy, trace["sites"][:, :, :2].reshape(-1, 2)))
+        midpoint = (bounds.max(axis=0) + bounds.min(axis=0)) / 2
+        span = np.linalg.norm(np.ptp(bounds, axis=0))
     heading = initial_heading(trace)
-    camera.azimuth = (148 if lateral else 72) + np.rad2deg(heading)
     if walk:
         path, path_scale = plan_view(trace)
-    camera.elevation = -23 if walk else -21
-    camera.distance = 0.52
+        camera.azimuth = 222 + np.rad2deg(heading)
+        camera.elevation = -37
+        camera.distance = 0.63
+        # A stationary camera keeps short walks and stops legible against the floor.
+        follow = span > 0.43
+    else:
+        camera.elevation = -25
     if biped:
         feet = FINGER_PAIRS[str(trace["pair"])]
         landings = sorted(k for foot in feet for k, _ in step_events(trace, foot))
-        camera.azimuth = 152 + np.rad2deg(heading)
+        camera.azimuth = 138 + np.rad2deg(heading)
         camera.elevation = -20
         camera.distance = 0.55
         az = np.deg2rad(camera.azimuth)
-        offset = 0.086 * np.array([np.sin(az), -np.cos(az)])
+        offset = (0 if clean else 0.086) * np.array([np.sin(az), -np.cos(az)])
         front = mujoco.MjvCamera()
         mujoco.mjv_defaultCamera(front)
         front.azimuth = 246 + np.rad2deg(heading)
@@ -217,11 +225,9 @@ def render(
         camera.azimuth = (174 if str(trace["motion"]) == "sway" else 72) + np.rad2deg(heading)
     if jump:
         # Keep a stationary ground reference throughout takeoff and landing.
-        bounds = np.concatenate((xy, trace["sites"][:, :, :2].reshape(-1, 2)))
-        midpoint = (bounds.max(axis=0) + bounds.min(axis=0)) / 2
         camera.azimuth = 108 + np.rad2deg(heading)
         camera.elevation = -36 if trace["launch"][1] else -20
-        camera.distance = max(0.56, 1.55 * np.linalg.norm(np.ptp(bounds, axis=0)))
+        camera.distance = max(0.56, 1.55 * span)
     if cube_path is not None:
         camera.azimuth = 120 + np.rad2deg(heading)
         camera.distance = 0.60
@@ -282,9 +288,9 @@ def render(
             if i:
                 np.testing.assert_allclose(data.site_xpos[sites], trace["sites"][i], atol=5e-4, rtol=0.0)
             center = trace["position"][max(0, i - 12) : i + 13, :2].mean(axis=0)
-            if not walk:
-                center = midpoint
-            camera.lookat[:] = (center[0] + (0.065 if walk else 0.015), center[1], 0.08)
+            camera.lookat[:] = (*midpoint, 0.052)
+            if walk and follow:
+                camera.lookat[:2] = center
             if jump:
                 camera.lookat[:] = (center[0], center[1], 0.10)
             if cube_path is not None:
@@ -317,7 +323,7 @@ def render(
             )
             cv2.putText(
                 image,
-                f"SIM   |   Z-RL PPO {iteration:05d}   |   {i / fps:.2f} s",
+                f"SIM   |   Model {iteration}   |   {i / fps:.2f} s",
                 (810, 41),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.68,
@@ -330,7 +336,7 @@ def render(
             cv2.putText(image, label, (38, 680), cv2.FONT_HERSHEY_SIMPLEX, 0.68, (232, 241, 244), 2, cv2.LINE_AA)
             if walk:
                 draw_path(image, path, path_scale, i, np.deg2rad(yaw[i] + (90 if biped else 0)), trace["command"][i])
-            draw_contacts(image, trace["forces"][i], bool(trace["palm"][i]))
+            draw_contacts(image, trace["forces"][i], bool(trace["palm"][i]), threshold)
             cv2.rectangle(image, (0, height - 5), (round(width * (i + 1) / frames), height), (95, 211, 207), -1)
             proc.stdin.write(image.tobytes())
         proc.stdin.close()

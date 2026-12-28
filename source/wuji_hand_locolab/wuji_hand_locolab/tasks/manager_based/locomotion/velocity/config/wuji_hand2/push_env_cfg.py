@@ -32,7 +32,7 @@ class PushSceneCfg(HandLocoSceneCfg):
 
 @configclass
 class PushRewardsCfg(RewardsCfg):
-    """Keep the walking rewards and score the motion of the cube itself."""
+    """Add the motion of the cube itself to the shared walking objective."""
 
     # Give a dense approach reward before the first contact, even from a stationary start.
     approach = RewardTermCfg(
@@ -45,11 +45,7 @@ class PushRewardsCfg(RewardsCfg):
     action_l2 = RewardTermCfg(func=action_l2, weight=-0.20)
 
     def __post_init__(self) -> None:
-        self.track_planar_velocity.params["std"] = 0.12
-        self.smooth_twist.params.update(planar_std=0.1, yaw_std=0.35)
-        self.dof_pos_limits.weight = -30.0
-        self.fingertip_slip.weight = -3.0
-        self.action_rate_l2.weight = -0.025
+        self.joint_pos_limits.weight = -30.0
 
 
 @configclass

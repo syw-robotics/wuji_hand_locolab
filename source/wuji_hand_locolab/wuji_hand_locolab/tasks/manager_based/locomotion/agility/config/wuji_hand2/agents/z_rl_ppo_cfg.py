@@ -15,9 +15,8 @@ from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2
 
 @configclass
 class WujiHand2FlipPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
-    """Train a roll with 24 control steps per PPO rollout."""
+    """Train a forward or sideways ground roll."""
 
-    num_steps_per_env = 24
     max_iterations = 3000
     experiment_name = preset(default="wuji_hand2_flip", forward="wuji_hand2_flip", side="wuji_hand2_side_flip")
     run_name = "wh120_hand_flip"
@@ -43,7 +42,6 @@ class WujiHand2JumpPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
 
     experiment_name = preset(default="wuji_hand2_jump", long="wuji_hand2_long_jump", turn="wuji_hand2_jump_turn")
     run_name = "jump"
-    num_steps_per_env = 24
     max_iterations = 1201
     save_interval = 100
 
@@ -59,7 +57,6 @@ class WujiHand2BalancePPORunnerCfg(WujiHand2LocoPPORunnerCfg):
 
     experiment_name = preset(default="wuji_hand2_dip", sway="wuji_hand2_sway", wave="wuji_hand2_wave")
     run_name = "balance"
-    num_steps_per_env = 24
     max_iterations = 801
     save_interval = 100
 

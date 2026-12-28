@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import warnings
 from pathlib import Path
 
 # MuJoCo selects its GL backend on import, including indirect imports through the asset viewer.
@@ -95,7 +96,8 @@ def configure(args: argparse.Namespace, cfg) -> None:
     """Apply trial settings in place and fix the reset pose for a single trial."""
     cfg.seed = args.seed
     cfg.recorders = JointRecordersCfg()
-    if args.task.startswith("Jump-"):
+    # Cover one policy period even when a checkpoint overrides the physics rate.
+    if hasattr(cfg.scene, "ground_contact"):
         cfg.scene.ground_contact.history_length = cfg.decimation
     if args.num_envs == 1:
         pose = {}
@@ -107,7 +109,7 @@ def configure(args: argparse.Namespace, cfg) -> None:
             pose = {"roll": (mid, mid)}
         cfg.events.reset_base.params.update(pose_range=pose, velocity_range={})
         cfg.events.reset_robot_joints.params.update(position_range=(0.0, 0.0), velocity_range=(0.0, 0.0))
-    if args.task.startswith(("Velocity", "Push-")):
+    if hasattr(cfg.commands, "twist"):
         cfg.commands.twist.debug_vis = False
     if args.task.removesuffix("-Play") == OMNI:
         # An evaluation command must survive resets, even with the staged training configuration.
@@ -152,6 +154,9 @@ def main() -> None:
     video.add_argument("--clean", action="store_true", help="Render without diagnostic overlays.")
     add_launcher_args(parser)
     args, overrides = setup_preset_cli(parser)
+    for checkpoint in args.checkpoint:
+        if not (checkpoint.parent / "params/env.yaml").is_file():
+            warnings.warn(f"{checkpoint} has no params/env.yaml. Using task defaults and CLI overrides.", stacklevel=2)
     if args.num_envs <= 0:
         parser.error("Use a positive number of trials.")
     if (args.course or args.course_file or args.twist is not None) and args.task != OMNI:
@@ -199,7 +204,9 @@ def main() -> None:
                 label = f"   /   trial {i + 1} of {len(trials)}" if len(trials) > 1 else ""
                 with ckpt.open("rb") as file:
                     digest = hashlib.file_digest(file, "sha256").hexdigest()
+                settings = ckpt.parent / "params/env.yaml"
                 result.update(
+                    env_yaml_sha256=hashlib.sha256(settings.read_bytes()).hexdigest() if settings.is_file() else None,
                     checkpoint=str(ckpt),
                     checkpoint_sha256=digest,
                     task=task,

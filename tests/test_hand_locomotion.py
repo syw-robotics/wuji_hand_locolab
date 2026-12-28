@@ -67,25 +67,36 @@ def test_hand_tasks(task, preset, axis, play):
             assert getattr(cfg.rewards, term).params["axis"] == axis
 
 
-def test_palm_tracking_distinguishes_link_from_center_of_mass():
-    from isaaclab.envs import mdp
+@pytest.mark.parametrize(
+    "task,extra", [("Velocity-Omni", set()), ("Push-Cube", {"approach", "cube_speed", "action_l2"})]
+)
+def test_walking_and_pushing_share_the_legged_objective(task, extra):
+    from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
+    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2.mdp_cfg import RewardsCfg
+
+    shared = vars(RewardsCfg())
+    custom = {name for name, term in shared.items() if getattr(loco_mdp, name, None) is not term.func}
+    assert len(shared) == 12 and custom == {"five_finger_support"}
+    cfg, _ = resolve_task_config(f"{task}-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
+    terms = vars(cfg.rewards)
+    assert set(terms) == set(shared) | extra | {"solver_fault"}
+    assert all(terms[name].func is term.func and terms[name].weight != 0 for name, term in shared.items())
+    # Pushing only tightens the joint range.
+    changed = {name for name, term in shared.items() if terms[name].weight != term.weight}
+    assert changed == ({"joint_pos_limits"} if extra else set())
+
+
+def test_native_velocity_tracker_stays_close_to_the_palm_origin():
+    """Rollouts are scored at the palm origin, while LocoLab tracks the mount's center of mass."""
+    from xml.etree import ElementTree
+
+    from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free import FREE_XML
 
     cfg, _ = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
-    command = torch.tensor([[0.15, 0.0, 0.4]])
-    data = SimpleNamespace(
-        root_link_lin_vel_b=SimpleNamespace(torch=command),
-        root_lin_vel_b=SimpleNamespace(torch=torch.zeros_like(command)),
-        root_ang_vel_b=SimpleNamespace(torch=command),
-    )
-    env = SimpleNamespace(
-        scene={"robot": SimpleNamespace(data=data)}, command_manager=SimpleNamespace(get_command=lambda _: command)
-    )
-    planar = cfg.rewards.track_planar_velocity
-    yaw = cfg.rewards.track_yaw_rate
-    torch.testing.assert_close(planar.func(env, **planar.params), torch.ones(1))
-    assert mdp.track_lin_vel_xy_exp(env, **planar.params).item() < 0.1
-    torch.testing.assert_close(yaw.func(env, **yaw.params), mdp.track_ang_vel_z_exp(env, **yaw.params))
-    torch.testing.assert_close(yaw.func(env, **yaw.params), torch.ones(1))
+    inertial = ElementTree.parse(FREE_XML).find(".//body[@name='r_mount']/inertial")
+    offset = math.hypot(*map(float, inertial.get("pos").split()[:2]))
+    error = offset * max(map(abs, cfg.commands.twist.ranges.ang_vel_z))
+    assert error < 0.1 * cfg.rewards.track_lin_vel_xy_exp.params["std"]
 
 
 def test_joint_normalization_preserves_bias_order_and_unbiased_critic():
@@ -264,121 +275,6 @@ def test_landing_support_requires_late_upright_ground_contacts():
     torch.testing.assert_close(recovered_support(env, after_s=1.8), torch.tensor([0.0, 0.75, 0.0, 0.0, 0.5]))
 
 
-def test_roll_over_palm_rewards_inversion_only_during_roll():
-    from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp.rewards import roll_over_palm
-
-    palm = torch.zeros(5, 2, 1, 3)
-    palm[:4, 0, 0, 2] = 0.3
-    gravity = torch.tensor([[0.0, 0.0, 1.0]]).repeat(5, 1)
-    gravity[3, 2] = -1.0
-    env = SimpleNamespace(
-        episode_length_buf=torch.tensor([35, 50, 65, 50, 50]),
-        step_dt=0.02,
-        scene={
-            "robot": SimpleNamespace(data=SimpleNamespace(projected_gravity_b=SimpleNamespace(torch=gravity))),
-            "palm_contact": SimpleNamespace(data=SimpleNamespace(force_matrix_w=SimpleNamespace(torch=palm))),
-        },
-    )
-    torch.testing.assert_close(roll_over_palm(env, (0.8, 1.2)), torch.tensor([0.0, 1.0, 0.0, 0.0, 0.75]))
-
-
-def test_ground_tracking_wraps_yaw_and_ignores_resets():
-    from isaaclab.managers import RewardTermCfg
-
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.rewards import GroundTwistTracking
-
-    xy = torch.zeros(2, 3)
-    heading = torch.zeros(2)
-    robot = SimpleNamespace(root_link_pos_w=SimpleNamespace(torch=xy), heading_w=SimpleNamespace(torch=heading))
-    velocity = torch.tensor([[0.1, 0.0, 0.2], [0.0, 0.1, 0.0]])
-    env = SimpleNamespace(
-        scene={"robot": SimpleNamespace(data=robot)},
-        device="cpu",
-        num_envs=2,
-        step_dt=0.02,
-        command_manager=SimpleNamespace(get_command=lambda _: velocity),
-    )
-    reward = GroundTwistTracking(RewardTermCfg(func=GroundTwistTracking, weight=1.0), env)
-
-    def measure(yaw):
-        heading[0] = yaw
-        return reward(env, "twist", 0.03, 0.06, 0.5)
-
-    target = torch.full((2,), 2.0)
-    torch.testing.assert_close(measure(math.pi - 0.002), target)
-    xy[0, 0] -= 0.002
-    xy[1, 1] += 0.002
-    torch.testing.assert_close(measure(-math.pi + 0.002), target)
-    xy[:, :2] += 0.1
-    assert (measure(0.0) < 1.5).all()
-    xy[1, 0] = torch.nan
-    measure(0.0)
-    reward.reset(torch.tensor([1]))
-    xy[1, 0] = -5.0
-    result = measure(0.0)
-    assert result[0] < 1.5 and result[1] == 2.0
-
-
-def test_fingertip_steps_distinguish_dragging_taps_and_swings():
-    from isaaclab.managers import RewardTermCfg, SceneEntityCfg
-
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.rewards import FingertipSteps
-
-    xyz = torch.zeros(2, 1, 3)
-    force = torch.zeros(2, 1, 1, 3)
-    scene = {
-        "sites": SimpleNamespace(data=SimpleNamespace(target_pos_w=SimpleNamespace(torch=xyz))),
-        "tips": SimpleNamespace(data=SimpleNamespace(force_matrix_w=SimpleNamespace(torch=force))),
-    }
-    env = SimpleNamespace(scene=scene, device="cpu", num_envs=2, step_dt=0.02)
-    tips = SceneEntityCfg("tips", body_names=["index"])
-    reward = FingertipSteps(RewardTermCfg(func=FingertipSteps, weight=-1.0, params={"sensor_cfg": tips}), env)
-
-    def measure(load, height):
-        force[..., 2] = load
-        xyz[..., 2] = height
-        return reward(env, tips, 0.08, 0.005, 0.1)
-
-    xyz[..., 0] = 2
-    assert not measure(0, 0.01).any()
-    assert not measure(1, 0).any()
-    assert not measure(0.08, 0).any()
-    assert not measure(0, 0.002).any()
-    reward.reset(torch.tensor([1]))
-    torch.testing.assert_close(measure(1, 0), torch.tensor([0.75, 0.0]))
-    for _ in range(4):
-        xyz[..., 0] += 0.005
-        assert not measure(0, 0.006).any()
-    assert not measure(1, 0).any()
-    xyz[..., 0] += 0.002
-    assert (measure(1, 0) > 0.9).all()
-    measure(1, torch.nan)
-    reward.reset()
-    assert not measure(1, 0).any()
-
-
-def test_joint_jerk_sample_rate_and_partial_reset():
-    from isaaclab.managers import RewardTermCfg
-
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.rewards import JointJerk
-
-    q = torch.zeros(2, 20)
-    robot = SimpleNamespace(data=SimpleNamespace(joint_pos=SimpleNamespace(torch=q)))
-    env = SimpleNamespace(scene={"robot": robot}, device="cpu", num_envs=2, step_dt=0.02)
-    reward = JointJerk(RewardTermCfg(func=JointJerk, weight=-1.0), env)
-    for i in range(4):
-        q.fill_(0.01 * i**2)
-        assert reward(env, 3000.0).max() < 1.0e-8
-    reward.reset(torch.tensor([1]))
-    q.fill_(0.16 + 3000 * env.step_dt**3)
-    torch.testing.assert_close(reward(env, 3000.0), torch.tensor([1.0, 0.0]))
-    q[1] = torch.nan
-    reward(env, 3000.0)
-    reward.reset(torch.tensor([1]))
-    q[1].zero_()
-    assert torch.isfinite(reward(env, 3000.0)).all()
-
-
 def test_biped_clearance_tracks_loaded_marker_and_smooth_swing():
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.biped import step_height
 
@@ -421,36 +317,6 @@ def test_curl_only_limits_the_three_free_digits(pair, suffix):
     assert curl.rewards.twist_error.weight < 0
     assert curl.rewards.arm_speed.weight == -0.08
     assert curl.rewards.arms.weight == -3.0
-
-
-def test_omni_finger_participation():
-    cfg, agent = resolve_task_config(
-        "Velocity-Omni-WujiHand2",
-        "z_rl_cfg_entry_point",
-        overrides=["env.rewards.participation.weight=2.0", "env.rewards.twist_error.weight=-0.65"],
-    )
-    assert agent.experiment_name == "wuji_hand2_omni"
-    assert cfg.rewards.participation.weight == 2.0
-    assert cfg.rewards.twist_error.weight == -0.65
-    forces = torch.zeros(2, 5, 1, 3)
-    env = SimpleNamespace(
-        scene={
-            "fingertip_contact": SimpleNamespace(data=SimpleNamespace(force_matrix_w=SimpleNamespace(torch=forces)))
-        },
-        device="cpu",
-        num_envs=2,
-        step_dt=0.02,
-    )
-    term = cfg.rewards.participation
-    measure = term.func(term, env)
-    for step in range(50):
-        forces[..., 2] = 1.0 if step % 10 < 5 else 0.0
-        forces[1, 2, 0, 2] = step % 2
-        scores = measure(env, **term.params)
-    assert scores[0] > 1.8 and scores[1] <= 0.81
-    measure.reset(torch.tensor([0]))
-    scores = measure(env, **term.params)
-    assert scores[0] == 0.0 and scores[1] > 0.6
 
 
 def test_curl_curriculum_keeps_support_drives_and_deploys_final_scale():
@@ -523,36 +389,10 @@ def test_settling_after_a_roll_is_per_environment_and_preserves_the_drives():
     torch.testing.assert_close(term._raw_actions, torch.ones(3, 2))
 
 
-def test_weakest_support_rejects_an_impulse_and_resets_only_requested_worlds():
-    cfg, _ = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
-    forces = torch.zeros(2, 5, 1, 3)
-    env = SimpleNamespace(
-        scene={
-            "fingertip_contact": SimpleNamespace(data=SimpleNamespace(force_matrix_w=SimpleNamespace(torch=forces)))
-        },
-        device="cpu",
-        num_envs=2,
-        step_dt=0.02,
-    )
-    term = cfg.rewards.weakest_support
-    measure = term.func(term, env)
-    forces[..., 2] = 1.0
-    forces[1, 2] = 0.0
-    for _ in range(30):
-        scores = measure(env, **term.params)
-    torch.testing.assert_close(scores, torch.tensor([2.0, 0.8]))
-    forces[1, 2, 0, 2] = 500.0
-    assert measure(env, **term.params)[1] < 1.2
-    measure.reset(torch.tensor([1]))
-    assert measure.load[1].sum() == 0 and measure.load[0].min() > 0.32
-
-
 def test_omni_uses_the_full_action_range_without_stance_overrides():
     cfg, _ = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
     assert tuple(cfg.actions.joint_pos.digit_scale) == (1.0,) * 5
     assert cfg.actions.joint_pos.settle_start_s < 0
-    for name in ("weakest_support", "tip_hover", "participation", "twist_error"):
-        assert getattr(cfg.rewards, name).weight == 0
 
 
 def test_five_finger_stop_does_not_override_yaw_or_walking():
@@ -581,27 +421,36 @@ def test_ground_support_ignores_single_frame_contact_and_resets_per_environment(
 
     from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.rewards import FiveFingerSupport
 
-    force = torch.ones(2, 5, 1, 3)
-    command = torch.tensor([[0.0, 0.0, 0.4], [0.0, 0.0, 0.0]])
+    force = torch.ones(3, 5, 1, 3)
+    command = torch.tensor([[0.0, 0.0, 0.4], [0.0, 0.0, 0.0], [0.12, 0.0, 0.0]])
     tips = SceneEntityCfg("tips", body_names=list("TIMRL"))
     env = SimpleNamespace(
         device="cpu",
         step_dt=0.02,
-        num_envs=2,
+        num_envs=3,
         scene={"tips": SimpleNamespace(data=SimpleNamespace(force_matrix_w=SimpleNamespace(torch=force)))},
         command_manager=SimpleNamespace(get_command=lambda name: command),
     )
     reward = FiveFingerSupport(RewardTermCfg(func=FiveFingerSupport, weight=1.0, params={"sensor_cfg": tips}), env)
+
+    def measure():
+        return reward(env, tips, "twist", min_load=0.2, target_duty=0.35, time_constant=0.3)
+
     force[0, 2] = 0.0
-    for _ in range(30):
-        result = reward(env, tips, "twist", 0.2, 0.32, 0.18, 0.32)
-    assert result[0] < 0 and result[1] == 2.0
+    for step in range(30):
+        # A hard strike in a single frame cannot replace regular support.
+        force[2, 2] = 500.0 * (step % 2)
+        result = measure()
+    torch.testing.assert_close(result, torch.tensor([0.8, 1.0, 0.8]))
+    # Stopping discards the walking history and then needs all five digits at once.
+    command[0] = 0.0
     force[0, 2] = 1.0
-    reward(env, tips, "twist", 0.2, 0.32, 0.18, 0.32)
-    assert reward.unloaded[0, 2] > 0.5
+    assert measure()[0] == 0.0 and measure()[0] == 1.0
+    force[1, 4] = 0.0
+    assert measure()[1] == 0.0
     reward.reset(torch.tensor([0]))
-    assert not reward.unloaded[0].any() and reward.duty[1].min() > 0.5
-    assert not reward.moving[0]
+    assert not reward.duty[0].any() and reward.duty[2, 0] > 0.35
+    assert measure()[0] == 0.0
 
 
 def test_solver_fault_discards_only_the_affected_world_reward():
