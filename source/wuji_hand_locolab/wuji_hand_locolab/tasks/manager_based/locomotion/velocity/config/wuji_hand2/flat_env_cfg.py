@@ -9,7 +9,9 @@ from isaaclab.utils import configclass
 from isaaclab_tasks.utils.hydra import preset
 
 from .free_env_cfg import FreeHandEnvCfg
-from .mdp_cfg import ActionsCfg, CommandsCfg, CurriculumCfg, ObservationsCfg, RewardsCfg, TerminationsCfg
+from .mdp_cfg import ActionsCfg, CommandsCfg, CurriculumCfg, ObservationsCfg, TerminationsCfg
+from .mdp_cfg.curriculums_cfg import reward_schedule
+from .mdp_cfg.rewards_cfg import OmniRewardsCfg
 
 
 @configclass
@@ -19,13 +21,28 @@ class WujiHand2OmniEnvCfg(FreeHandEnvCfg):
     observations: ObservationsCfg = ObservationsCfg()
     actions: ActionsCfg = ActionsCfg()
     commands: CommandsCfg = CommandsCfg()
-    rewards: RewardsCfg = RewardsCfg()
+    rewards: OmniRewardsCfg = OmniRewardsCfg()
     terminations: TerminationsCfg = TerminationsCfg()
-    curriculum: CurriculumCfg | None = preset(default=None, staged=CurriculumCfg())
+    curriculum = preset(
+        default=reward_schedule(
+            48_000,
+            action_l2=-0.15,
+            track_ang_vel_z_exp=14.0,
+            action_rate_l2=-0.045,
+            feet_slide=-3.3,
+            joint_vel_l2=-0.00072,
+            ang_vel_xy_l2=-0.3,
+        ),
+        staged=CurriculumCfg(),
+    )
 
     def __post_init__(self) -> None:
         super().__post_init__()
         self.episode_length_s = 20.0
+        self.set_imu_delay(1)
+        self.scene.fingertip_contact.force_threshold = self.rewards.five_finger_support.params["min_load"]
+        self.commands.twist.resampling_time_range = (2.5, 5.5)
+        self.scene.robot.soft_joint_pos_limit_factor = 0.9
 
 
 @configclass

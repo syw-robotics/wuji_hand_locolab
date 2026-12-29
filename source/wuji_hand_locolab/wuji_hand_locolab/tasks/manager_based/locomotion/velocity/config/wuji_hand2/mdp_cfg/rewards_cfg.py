@@ -5,11 +5,13 @@
 # Copyright (c) 2026, The Loco Lab Project Developers.
 # Modifications are licensed under BSD-3-Clause.
 
+from isaaclab.envs.mdp import action_l2
 from isaaclab.managers import RewardTermCfg
 from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
 from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
+from wuji_hand_locolab.utils.locomotion import TIP_SUPPORT_N
 
 from . import COMMAND, GAIT_PERIOD, STANCE_RATIO, TIP_CONTACT, TIP_LINKS
 
@@ -37,8 +39,9 @@ class RewardsCfg:
         params={
             "sensor_cfg": TIP_CONTACT,
             "command_name": COMMAND,
-            "min_load": 0.2,
+            "min_load": TIP_SUPPORT_N,
             "target_duty": 0.35,
+            "weakest_weight": 0.0,
             "time_constant": 0.3,
         },
     )
@@ -52,6 +55,30 @@ class RewardsCfg:
     joint_vel_l2 = RewardTermCfg(func=loco_mdp.joint_vel_l2, weight=-0.00072)
     joint_torques_l2 = RewardTermCfg(func=loco_mdp.joint_torques_l2, weight=-5.0e-4)
     action_rate_l2 = RewardTermCfg(func=loco_mdp.action_rate_l2, weight=-0.045)
+
+
+@configclass
+class OmniRewardsCfg(RewardsCfg):
+    """Track the full command range and reward five-finger support from the first update."""
+
+    action_l2 = RewardTermCfg(func=action_l2, weight=-0.01)
+    standing_contact = RewardTermCfg(
+        func=loco_mdp.feet_standing_contact, weight=-2.0, params={"command_name": COMMAND, "sensor_cfg": TIP_CONTACT}
+    )
+
+    def __post_init__(self) -> None:
+        self.track_lin_vel_xy_exp.weight = 20.0
+        self.track_lin_vel_xy_exp.params["std"] = 0.15
+        self.track_ang_vel_z_exp.weight = 10.0
+        self.track_ang_vel_z_exp.params["std"] = 0.32
+        self.joint_pos_limits.weight = -35.0
+        self.stuck_penalty.weight = -2.0
+        self.five_finger_support.params["weakest_weight"] = 0.5
+        self.five_finger_support.weight = 7.5
+        self.action_rate_l2.weight = -0.012
+        self.feet_slide.weight = -0.55
+        self.joint_vel_l2.weight = -0.00015
+        self.ang_vel_xy_l2.weight = -0.08
 
 
 @configclass

@@ -43,6 +43,11 @@ class FreeHandEnvCfg(HandBaseEnvCfg):
     scene: HandLocoSceneCfg = HandLocoSceneCfg(num_envs=4096)
     events: EventsCfg = EventsCfg()
 
+    def set_imu_delay(self, steps: int) -> None:
+        """Delay only the actor's IMU channels, leaving the critic's state current."""
+        for term in (self.observations.policy.projected_gravity, self.observations.policy.base_ang_vel):
+            term.delay_min_lag = term.delay_max_lag = steps
+
     def configure_play(self) -> None:
         """Keep reset noise and disable domain randomization and external pushes."""
         super().configure_play()

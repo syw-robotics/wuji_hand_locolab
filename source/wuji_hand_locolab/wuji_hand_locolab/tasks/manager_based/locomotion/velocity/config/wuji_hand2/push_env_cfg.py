@@ -10,13 +10,11 @@ from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
 from wuji_hand_locolab.assets.objects.cube.cube import REORIENT_CUBE_CFG
-from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import NO_LOAD_SPEED
 from wuji_hand_locolab.tasks.manager_based.manipulation.reorient.mdp.observations import object_pos_b
 
 from .base_env_cfg import HandPlayMixin
-from .flat_env_cfg import WujiHand2OmniEnvCfg
-from .free_env_cfg import HandLocoSceneCfg
-from .mdp_cfg import RewardsCfg
+from .free_env_cfg import FreeHandEnvCfg, HandLocoSceneCfg
+from .mdp_cfg import ActionsCfg, CommandsCfg, ObservationsCfg, RewardsCfg, TerminationsCfg
 
 SPEED = 0.14
 
@@ -49,17 +47,20 @@ class PushRewardsCfg(RewardsCfg):
 
 
 @configclass
-class WujiHand2PushEnvCfg(WujiHand2OmniEnvCfg):
+class WujiHand2PushEnvCfg(FreeHandEnvCfg):
     """Approach and push the cube along +X with its position observed in the mount frame."""
 
     scene: PushSceneCfg = PushSceneCfg(num_envs=4096)
     rewards: PushRewardsCfg = PushRewardsCfg()
-    curriculum = None
+    observations: ObservationsCfg = ObservationsCfg()
+    actions: ActionsCfg = ActionsCfg()
+    commands: CommandsCfg = CommandsCfg()
+    terminations: TerminationsCfg = TerminationsCfg()
 
     def __post_init__(self) -> None:
         super().__post_init__()
         self.episode_length_s = 4.0
-        self.actions.joint_pos.no_load_speed = NO_LOAD_SPEED
+        self.actions.joint_pos.alpha = 0.32
         for group in (self.observations.policy, self.observations.critic):
             group.cube = ObservationTermCfg(func=object_pos_b)
         command = self.commands.twist
@@ -83,4 +84,7 @@ class WujiHand2PushEnvCfg(WujiHand2OmniEnvCfg):
 
 @configclass
 class WujiHand2PushEnvCfg_PLAY(HandPlayMixin, WujiHand2PushEnvCfg):
-    pass
+    def extend_viewer_mjcf(self, env, spec):
+        from wuji_hand_locolab.utils.viewer import extend_push_viewer
+
+        return extend_push_viewer(env, spec)

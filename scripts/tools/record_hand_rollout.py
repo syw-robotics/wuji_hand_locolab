@@ -96,6 +96,10 @@ def configure(args: argparse.Namespace, cfg) -> None:
     """Apply trial settings in place and fix the reset pose for a single trial."""
     cfg.seed = args.seed
     cfg.recorders = JointRecordersCfg()
+    # Freeze training schedules during evaluation, including randomized stress trials.
+    task = args.task.removesuffix("-Play")
+    if task in (OMNI, "Flip-WujiHand2"):
+        cfg.curriculum = None
     # Cover one policy period even when a checkpoint overrides the physics rate.
     if hasattr(cfg.scene, "ground_contact"):
         cfg.scene.ground_contact.history_length = cfg.decimation
@@ -111,9 +115,7 @@ def configure(args: argparse.Namespace, cfg) -> None:
         cfg.events.reset_robot_joints.params.update(position_range=(0.0, 0.0), velocity_range=(0.0, 0.0))
     if hasattr(cfg.commands, "twist"):
         cfg.commands.twist.debug_vis = False
-    if args.task.removesuffix("-Play") == OMNI:
-        # An evaluation command must survive resets, even with the staged training configuration.
-        cfg.curriculum = None
+    if task == OMNI:
         command = cfg.commands.twist
         vx, vy, yaw = args.twist
         command.rel_standing_envs = 0.0
@@ -215,6 +217,11 @@ def main() -> None:
                     overrides=overrides,
                     physics_dt_s=cfg.sim.dt,
                     decimation=cfg.decimation,
+                    imu_lag_steps={
+                        name: [term.delay_min_lag, term.delay_max_lag]
+                        for name in ("projected_gravity", "base_ang_vel")
+                        if (term := getattr(cfg.observations.policy, name, None)) is not None
+                    },
                     num_envs=env.num_envs,
                     iteration=runner.current_learning_iteration,
                 )

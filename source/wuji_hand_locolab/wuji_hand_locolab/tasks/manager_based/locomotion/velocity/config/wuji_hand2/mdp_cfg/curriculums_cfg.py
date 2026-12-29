@@ -5,6 +5,8 @@
 # Copyright (c) 2026, The Loco Lab Project Developers.
 # Modifications are licensed under BSD-3-Clause.
 
+from isaaclab.envs.mdp import modify_reward_weight
+from isaaclab.managers import CurriculumTermCfg
 from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
@@ -14,6 +16,16 @@ from . import COMMAND
 from .commands_cfg import TWIST_STAGES
 
 TWIST_STAGE_STEPS = (0, 96_000, 256_000)
+
+
+def reward_schedule(steps: int, **weights: float) -> dict[str, CurriculumTermCfg]:
+    """Apply the final costs after the policy has learned to move, in control steps."""
+    return {
+        name: CurriculumTermCfg(
+            func=modify_reward_weight, params={"term_name": name, "weight": weight, "num_steps": steps}
+        )
+        for name, weight in weights.items()
+    }
 
 
 def twist_stages(steps: tuple[int, ...]) -> list[dict]:

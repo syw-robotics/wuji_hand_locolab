@@ -5,8 +5,6 @@
 # Copyright (c) 2026, The Loco Lab Project Developers.
 # Modifications are licensed under BSD-3-Clause.
 
-import math
-
 from isaaclab.envs.mdp import action_l2
 from isaaclab.managers import RewardTermCfg
 from isaaclab.utils import configclass
@@ -26,42 +24,28 @@ ROLL_AXIS = preset(default=1, forward=1, side=0)
 
 @configclass
 class RewardsCfg:
-    """Stand, turn once about the roll axis and land on the fingertips, on a fixed schedule of episode time."""
+    """Track one turn about the selected body axis, then recover quiet fingertip support."""
 
     flip_rate = RewardTermCfg(
-        func=mdp.flip_rate,
-        weight=5.0,
-        params={"window_s": (FLIP_START_S, FLIP_END_S), "max_rate": 0.8 * 2.0 * math.pi / FLIP_S, "axis": ROLL_AXIS},
+        func=mdp.RollProgress,
+        weight=16.0,
+        params={"window_s": (FLIP_START_S, FLIP_END_S), "settle_s": LAND_S, "axis": ROLL_AXIS},
     )
-    yaw_rate = RewardTermCfg(func=mdp.yaw_rate_abs, weight=-1.0)
     flip_orientation = RewardTermCfg(
         func=mdp.flip_orientation,
         weight=-10.0,
         params={"start_s": FLIP_START_S, "duration_s": FLIP_S, "axis": ROLL_AXIS},
     )
-    spin_after = RewardTermCfg(func=mdp.spin_after, weight=-0.05, params={"after_s": FLIP_END_S})
-    early_liftoff = RewardTermCfg(
-        func=mdp.early_liftoff, weight=-30.0, params={"until_s": FLIP_START_S, "clearance": 0.01}
+    landing_support = RewardTermCfg(
+        func=mdp.recovered_support, weight=5.0, params={"after_s": LAND_S, "target_tips": 3, "min_upright": 0.0}
     )
-    standing_height = RewardTermCfg(
-        func=mdp.standing_height,
-        weight=-10.0,
-        params={"target_height": STANCE_HEIGHT, "before_s": 0.4, "after_s": LAND_S},
-    )
-    landing_pose = RewardTermCfg(
-        func=mdp.landing_pose, weight=2.0, params={"asset_cfg": FINGERS, "std": 0.35, "after_s": LAND_S}
-    )
-    axis_gravity = RewardTermCfg(func=mdp.axis_gravity, weight=-10.0, params={"axis": ROLL_AXIS})
-    cross_rate_l2 = RewardTermCfg(func=mdp.cross_rate_l2, weight=-0.02, params={"axis": ROLL_AXIS})
-    planar_speed_l2 = RewardTermCfg(func=mdp.planar_speed_l2, weight=-2.0)
-    palm_touch = RewardTermCfg(
-        func=mdp.palm_touch, weight=-20.0, params={"before_s": FLIP_START_S, "after_s": FLIP_END_S}
-    )
-    dof_pos_limits = RewardTermCfg(func=loco_mdp.joint_pos_limits, weight=-45.0, params={"asset_cfg": FINGERS})
-    joint_vel_l2 = RewardTermCfg(func=loco_mdp.joint_vel_l2, weight=-0.001, params={"asset_cfg": FINGERS})
+    spin_after = RewardTermCfg(func=mdp.spin_after, weight=-0.1, params={"after_s": LAND_S})
+
+    dof_pos_limits = RewardTermCfg(func=loco_mdp.joint_pos_limits, weight=-35.0, params={"asset_cfg": FINGERS})
+    joint_vel_l2 = RewardTermCfg(func=loco_mdp.joint_vel_l2, weight=-0.0005, params={"asset_cfg": FINGERS})
     # Penalize the policy output before the hand action clips it to [-1, 1].
-    action_l2 = RewardTermCfg(func=action_l2, weight=-0.004)
-    action_rate_l2 = RewardTermCfg(func=loco_mdp.action_rate_l2, weight=-0.001)
+    action_l2 = RewardTermCfg(func=action_l2, weight=-0.05)
+    action_rate_l2 = RewardTermCfg(func=loco_mdp.action_rate_l2, weight=-0.01)
     joint_torques_l2 = RewardTermCfg(func=loco_mdp.joint_torques_l2, weight=-5.0e-4, params={"asset_cfg": FINGERS})
 
 

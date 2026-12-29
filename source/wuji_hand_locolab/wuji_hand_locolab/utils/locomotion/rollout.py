@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .metrics import TIP_CONTACT_N, check_motion
+from . import TIP_CONTACT_N
+from .metrics import check_motion
 
 
 def registered_tasks() -> list[str]:
@@ -178,13 +179,14 @@ def simulate(env, policy, steps: int, course: np.ndarray | None = None) -> list[
             # Copy the live simulation views into one device buffer. Transfer only after the rollout.
             samples = fields["position"].new_empty((steps, env.num_envs, sum(layout.values())))
         torch.cat(tuple(fields.values()), dim=1, out=samples[step, :, :width])
-        obs, _, done, info = env.step(action)
+        obs, _, done, _ = env.step(action)
         if limits is not None:
             diagnostics = (limits.margin, limits.peak_speed_ratio, limits.above_no_load / raw.cfg.decimation)
             torch.cat(diagnostics, dim=1, out=samples[step, :, width:])
         policy.reset(done)
         ends[step, :, 0].copy_(done)
-        ends[step, :, 1].copy_(info["time_outs"])
+        # The Z-RL wrapper omits time_outs for finite horizons.
+        ends[step, :, 1].copy_(raw.reset_time_outs)
         if env.num_envs == 1 and done[0].item():
             break
     traces = first_episodes(samples[: step + 1].cpu().numpy(), ends[: step + 1].cpu().numpy(), layout, raw.step_dt)

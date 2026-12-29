@@ -553,3 +553,17 @@ def test_balance_requires_two_timed_cycles_without_falling_or_losing_support():
         assert scoring.check_motion(result | change) == ("balanced", False)
     pos[t > 1.5, 2] = 0.14
     assert scoring.check_motion(result | scoring.measure_balance(trace)) == ("balanced", False)
+
+
+def test_segments_include_transition_and_exclusive_end():
+    from wuji_hand_locolab.utils.locomotion.metrics import command_segments
+
+    trace = {
+        "command": np.array([[0.1, 0, 0], [-0.1, 0, 0], [-0.1, 0, 0]]),
+        "linear": np.array([[0.1, 0, 0], [0.1, 0, 0], [-0.1, 0, 0]]),
+        "angular": np.zeros((3, 3)),
+    }
+    first, second = command_segments(trace)
+    assert (first["first"], first["last"], second["first"], second["last"]) == (0, 1, 1, 3)
+    assert second["abs_error"][0] == pytest.approx(0.1)
+    assert second["wrong_sign"][0] == 0.5

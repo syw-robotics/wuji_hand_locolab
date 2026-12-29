@@ -18,6 +18,7 @@ from isaaclab.visualizers import VisualizerCfg
 from isaaclab_newton.envs.mdp import zero_reward_on_solver_fault
 
 from locolab.utils.scene import white_sky_light_cfg
+from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.actions.legacy import playback_action_cfg
 from wuji_hand_locolab.utils.physics import LocomotionPhysicsCfg
 
 GROUND = "/World/Ground"
@@ -111,27 +112,31 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
             if "pair" in saved and saved["pair"] != getattr(self, "pair", None):
                 raise ValueError(f"{path} uses a different walking pair. Select the matching preset.")
             rewards = saved.get("rewards") or {}
-            for term, fields, target in (
+            for term, selectors, target in (
                 ("flip_rate", ("axis",), "roll axis"),
                 ("launch", ("forward", "yaw"), "jump target"),
                 ("tracking", ("motion",), "balance motion"),
             ):
                 params = (rewards.get(term) or {}).get("params", {})
                 current = getattr(self.rewards, term, None)
-                if any(key in params and (current is None or params[key] != current.params[key]) for key in fields):
+                if any(key in params and (current is None or params[key] != current.params[key]) for key in selectors):
                     raise ValueError(f"{path} uses a different {target}. Match the saved preset and reward overrides.")
             configs.append(saved)
         if not for_play:
             return None
+        # Validate all settings before changing the controller or any other part of the scene.
+        action = playback_action_cfg(self.actions.joint_pos, configs)
         overrides = {arg.lstrip("+").partition("=")[0] for arg in hydra_args}
         changes = []
         for path in self._playback_fields():
             *parents, field = path.split(".")
-            target, sources = vars(self), configs
+            obj, sources = self, configs
             for key in parents:
-                # Term parameters are dictionaries inside the config objects.
-                target = target[key] if isinstance(target[key], dict) else vars(target[key])
+                obj = obj[key] if isinstance(obj, dict) else getattr(obj, key)
                 sources = [source.get(key) or {} for source in sources]
+            if obj is self.actions.joint_pos:
+                obj = action
+            target = obj if isinstance(obj, dict) else vars(obj)
             if field not in target:
                 continue
             name = f"env.{path}"
@@ -141,6 +146,7 @@ class HandBaseEnvCfg(ManagerBasedRLEnvCfg):
             if any(value != values[0] for value in values[1:]):
                 raise ValueError(f"Checkpoints disagree on {name}. Record them separately or override that field.")
             changes.append((target, field, values[0]))
+        self.actions.joint_pos = action
         for target, field, value in changes:
             target[field] = value
         return {"actor": True, "iteration": True}

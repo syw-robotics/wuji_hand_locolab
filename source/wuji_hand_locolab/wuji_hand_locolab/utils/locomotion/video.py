@@ -11,8 +11,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import FINGER_PAIRS
-from .metrics import TIP_CONTACT_N, TIP_SUPPORT_N, heading_change, initial_heading, roll_angle, step_events
+from . import FINGER_PAIRS, TIP_CONTACT_N, TIP_SUPPORT_N
+from .metrics import heading_change, initial_heading, roll_angle, step_events
 
 
 def draw_contacts(image: np.ndarray, forces: np.ndarray, palm: bool, threshold: float) -> None:

@@ -18,6 +18,8 @@ from isaaclab.envs.mdp import base_pos_z, joint_pos_rel
 from isaaclab.managers import ManagerTermBase, SceneEntityCfg
 from isaaclab.utils import index_fill_
 
+from wuji_hand_locolab.utils.locomotion import STANDING_EPS
+
 from .observations import ROBOT, ground_loads
 
 if TYPE_CHECKING:
@@ -86,8 +88,8 @@ class FiveFingerSupport(ManagerTermBase):
     """Reward regular ground support from each digit while moving, and from all of them at once while standing.
 
     A digit is supported if its ground load exceeds ``min_load`` [N] in two consecutive control steps. While moving,
-    it scores its low-pass filtered support fraction divided by ``target_duty``, up to 1, and the reward is the mean
-    over digits. Swing timing and height are left to the policy.
+    it scores its low-pass filtered support fraction divided by ``target_duty``, up to 1, then blends the mean with the
+    least supported digit. Swing timing and height are left to the policy.
 
     While standing, the reward is 1 if all digits are supported and 0 otherwise. Standing means that no component of
     the twist command exceeds 1e-5 in magnitude. A change between moving and standing clears the history.
@@ -97,6 +99,8 @@ class FiveFingerSupport(ManagerTermBase):
 
     def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRLEnv):
         super().__init__(cfg, env)
+        if not 0.0 <= cfg.params.get("weakest_weight", 0.0) <= 1.0:
+            raise ValueError("weakest_weight must be in [0, 1].")
         self.duty = torch.zeros(env.num_envs, len(cfg.params["sensor_cfg"].body_names), device=env.device)
         self.loaded = torch.zeros_like(self.duty, dtype=torch.bool)
         self.moving = torch.zeros(env.num_envs, 1, device=env.device, dtype=torch.bool)
@@ -114,11 +118,12 @@ class FiveFingerSupport(ManagerTermBase):
         min_load: float,
         target_duty: float,
         time_constant: float,
+        weakest_weight: float = 0.0,
     ) -> torch.Tensor:
         """Update the load history and select the moving or standing score from the commanded twist."""
         force = env.scene[sensor_cfg.name].data.force_matrix_w.torch[:, sensor_cfg.body_ids]
         loaded = ground_loads(force) > min_load
-        moving = (env.command_manager.get_command(command_name).abs() > 1.0e-5).any(dim=1, keepdim=True)
+        moving = (env.command_manager.get_command(command_name).abs() > STANDING_EPS).any(dim=1, keepdim=True)
         changed = moving != self.moving
         # An isolated tap cannot count as support.
         supported = loaded & self.loaded & ~changed
@@ -126,7 +131,10 @@ class FiveFingerSupport(ManagerTermBase):
         self.duty.lerp_(supported.float(), env.step_dt / (time_constant + env.step_dt))
         self.loaded.copy_(loaded)
         self.moving.copy_(moving)
-        gait = (self.duty / target_duty).clamp(max=1.0).mean(dim=1)
+        scores = (self.duty / target_duty).clamp(max=1.0)
+        gait = scores.mean(dim=1)
+        if weakest_weight:
+            gait = torch.lerp(gait, scores.amin(dim=1), weakest_weight)
         return torch.where(moving[:, 0], gait, supported.all(dim=1).float())
 
 

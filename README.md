@@ -1,8 +1,8 @@
 # Wuji Hand 2 for LocoLab
 
-This [LocoLab external project](https://github.com/syw-robotics/LocoLab/tree/dev-lab3.0#external-projects) adds Wuji Hand 2 models and tasks for fingertip walking, jumping, balance, cube pushing, ground rolls, recovery and cube reorientation. Train and play policies with LocoLab’s [Z-RL](https://github.com/syw-robotics/z_rl) entry points.
+A [LocoLab external project](https://github.com/syw-robotics/LocoLab/tree/dev-lab3.0#external-projects) for Wuji Hand 2. Seven locomotion tasks cover walking, jumping, balance, pushing, ground rolls and recovery. Cube reorientation uses a fixed mount. All tasks use LocoLab’s [Z-RL](https://github.com/syw-robotics/z_rl) entry points.
 
-[Installation](#installation) · [Train and play](#train-and-play) · [Locomotion tasks](docs/locomotion.md#task-catalog) · [Record a rollout](docs/locomotion.md#record-a-rollout)
+[Install](#installation) · [Replay a demo](#replay-a-demo) · [Train from scratch](#train-from-scratch) · [Tasks and presets](docs/locomotion.md#task-catalog) · [Evaluation](docs/evaluation.md)
 
 ## Hand locomotion
 
@@ -12,13 +12,13 @@ This [LocoLab external project](https://github.com/syw-robotics/LocoLab/tree/dev
   <video src="https://github.com/user-attachments/assets/bca0ca77-ca50-4502-923b-b84d24e4afc7" width="800" controls></video>
 </div>
 
-**Left** · Jiang Xiangrui’s desk recording &nbsp; **Right** · Omni in simulation with a 20 ms IMU delay
+**Left** · Jiang Xiangrui’s hardware recording &nbsp; **Right** · Omni simulation with a 20 ms IMU observation delay
 
-The hand advances, pauses, backs away and turns. We chose [six simulation commands](logs/z_rl/wuji_hand2_omni/2026-12-28_demo/desk.csv) by eye to match the sequence. Both videos run at real speed. The policy drives 16 seconds of motion. During the two stops (4 seconds total), the controller ignores policy output and holds a saved stance.
+The comparison uses [six velocity commands](logs/z_rl/wuji_hand2_omni/2026-12-28_demo/desk.csv) chosen by eye. Both clips run at real speed. The hardware recording has no synchronized commands or verified checkpoint ID, so the comparison is visual only.
 
-This comparison is qualitative. We have no synchronized command log or verified checkpoint ID from the hardware run.
+The [bundled policy](logs/z_rl/wuji_hand2_omni/2026-12-28_demo/model_15.pt) drives 16 seconds of motion. Its controller holds a saved pose during the four seconds of stops. **New training runs keep the policy in control during stops and landings.** The gallery shows earlier checkpoints with their saved settings.
 
-[Watch the 20 s video](docs/media/omni-comparison.mp4) · [Inference weights](logs/z_rl/wuji_hand2_omni/2026-12-28_demo/model_15.pt) · [Candidate 15 training history](docs/evaluation.md#checkpoint-provenance) · [Replay](docs/locomotion.md#replay-the-walking-demo) · [Tracking and contact](docs/evaluation.md#walking-and-stopping)
+[Watch the comparison](docs/media/omni-comparison.mp4) · [Replay the sequence](docs/locomotion.md#replay-the-walking-demo) · [Checkpoint provenance](docs/evaluation.md#checkpoint-provenance) · [Tracking and contact](docs/evaluation.md#walking-and-stopping)
 
 ### Simulation gallery
 
@@ -52,7 +52,7 @@ These are single simulation trials. The rolls remain sensitive to contact and mo
 
 ## Installation
 
-Follow the [LocoLab installation guide](https://github.com/syw-robotics/LocoLab/blob/dev-lab3.0/README.md#-installation) to set up Isaac Lab 3.1 (`main` at `19dd25953fe`), Z-RL and LocoLab in a Python 3.12 environment. Activate that environment, then install this extension from the repository root.
+Follow the [LocoLab installation guide](https://github.com/syw-robotics/LocoLab/blob/dev-lab3.0/README.md#-installation) with Python 3.12, Isaac Lab 3.1 (`19dd25953fe`), Z-RL and [LocoLab `2f359c1`](https://github.com/syw-robotics/LocoLab/tree/2f359c160850fc70373e285c6355181b1521430e). Activate the environment and install the extension from this repository’s root.
 
 ```bash
 uv pip install --no-deps -e source/wuji_hand_locolab
@@ -62,17 +62,27 @@ LocoLab discovers the tasks through the `locolab.tasks` entry point. Keep `uv` o
 
 ## Train and play
 
-### Locomotion
+### Replay a demo
 
-[Play the walking demo](docs/locomotion.md#replay-the-walking-demo) or train your own policy with any [locomotion task ID](docs/locomotion.md#task-catalog).
+Fetch the bundled weights with Git LFS. Keep each model beside its `params/env.yaml`. This example opens the interactive viewer with sampled commands.
 
 ```bash
-task=Velocity-Omni-WujiHand2
-python -m locolab.entrypoints.z_rl.train --task "$task" --physics newton_mjwarp --num_envs 4096
-python -m locolab.entrypoints.z_rl.play --task "$task" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
+run=logs/z_rl/wuji_hand2_omni/2026-12-28_demo
+git lfs pull --include="$run/model_15.pt"
+python -m locolab.entrypoints.z_rl.play --task Velocity-Omni-WujiHand2 \
+    --checkpoint "$run/model_15.pt" --physics newton_mjwarp --num_envs 1 --viz newton_gl --realtime
 ```
 
-Forward, reverse, sidestepping and turning use [different velocity commands](docs/locomotion.md#demo-commands) with the same Omni policy. Playback selects the latest checkpoint for the chosen task and preset. Use `--checkpoint /path/to/model.pt` to select a specific policy.
+Use the [recorder](docs/locomotion.md#replay-the-walking-demo) for the exact simulation commands in the video. Forward, reverse, sideways and turning motions use [one policy with different commands](docs/locomotion.md#demo-commands).
+
+### Train from scratch
+
+```bash
+python -m locolab.entrypoints.z_rl.train --task Velocity-Omni-WujiHand2 \
+    --physics newton_mjwarp --num_envs 3072 --seed 89 --viz none --logger tensorboard
+```
+
+Select the new run’s `model_5800.pt` with `--checkpoint` when playing it. See [training recipes](docs/locomotion.md#train-and-play) for other tasks and [evaluation](docs/evaluation.md#reproduce-a-measurement) for matched rollouts.
 
 ### Cube
 

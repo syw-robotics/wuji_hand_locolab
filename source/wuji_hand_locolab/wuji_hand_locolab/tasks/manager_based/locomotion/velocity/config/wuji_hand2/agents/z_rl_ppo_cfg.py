@@ -50,10 +50,17 @@ class WujiHand2LocoPPORunnerCfg(ZRlOnPolicyRunnerCfg):
 
 @configclass
 class WujiHand2OmniPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
-    num_steps_per_env = 32
     experiment_name = "wuji_hand2_omni"
-    max_iterations = 10001
+    max_iterations = 5801
     save_interval = 200
+
+    def __post_init__(self) -> None:
+        self.actor.distribution_cfg.init_std = 0.28
+        self.algorithm.num_learning_epochs = 4
+        self.algorithm.num_mini_batches = 6
+        self.algorithm.entropy_coef = 0.0012
+        self.algorithm.schedule = "adaptive"
+        self.algorithm.desired_kl = 0.025
 
 
 @configclass

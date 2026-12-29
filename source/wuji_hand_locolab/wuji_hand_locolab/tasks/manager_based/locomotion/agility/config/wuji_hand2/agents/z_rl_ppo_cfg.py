@@ -4,6 +4,8 @@
 
 """PPO runner settings for Wuji Hand 2 balance, jumps, ground rolls and recovery."""
 
+from z_rl.adaptor.isaaclab import ZRlMLPModelCfg
+
 from isaaclab.utils import configclass
 
 from isaaclab_tasks.utils.hydra import preset
@@ -14,16 +16,36 @@ from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2
 
 
 @configclass
-class WujiHand2FlipPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
-    """Train a forward or sideways ground roll."""
+class RollDistributionCfg(ZRlMLPModelCfg.GaussianDistributionCfg):
+    """Expose Z-RL's native exploration bounds in normalized action units."""
 
-    max_iterations = 3000
-    experiment_name = preset(default="wuji_hand2_flip", forward="wuji_hand2_flip", side="wuji_hand2_side_flip")
-    run_name = "wh120_hand_flip"
+    std_range: tuple[float, float] = (0.05, 0.35)
 
 
 @configclass
-class WujiHand2SideRecoveryPPORunnerCfg(WujiHand2FlipPPORunnerCfg):
+class WujiHand2FlipPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
+    """Train a forward or sideways ground roll."""
+
+    max_iterations = 3201
+    save_interval = 200
+    experiment_name = preset(default="wuji_hand2_flip", forward="wuji_hand2_flip", side="wuji_hand2_side_flip")
+    run_name = "wh120_hand_flip"
+
+    def __post_init__(self) -> None:
+        self.actor.distribution_cfg = preset(
+            default=RollDistributionCfg(init_std=0.3),
+            beta=ZRlMLPModelCfg.DistributionCfg(class_name="BetaDistribution"),
+        )
+        # The three-second task is finite. A reversal must cancel earlier progress in full.
+        self.algorithm.gamma = 1.0
+        self.algorithm.schedule = "adaptive"
+        self.algorithm.desired_kl = 0.02
+        self.algorithm.lam = 0.97
+        self.algorithm.entropy_coef = 0.002
+
+
+@configclass
+class WujiHand2SideRecoveryPPORunnerCfg(WujiHand2LocoPPORunnerCfg):
     """Train recovery with a shorter schedule and a smaller entropy bonus than the rolls."""
 
     experiment_name = "wuji_hand2_side_recovery"

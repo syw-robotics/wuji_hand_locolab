@@ -6,10 +6,10 @@
 # All rights reserved.
 # Modifications are licensed under BSD-3-Clause.
 
-from isaaclab.managers import CurriculumTermCfg as CurrTerm
 from isaaclab.utils import configclass
 
 import wuji_hand_locolab.tasks.manager_based.manipulation.reorient.mdp as mdp
+from locolab.utils.curriculum import ResumableCurriculumTermCfg as CurrTerm
 
 
 @configclass
@@ -28,5 +28,6 @@ class CurriculumsCfg:
             "increase": 0.1,
             "decrease": 0.2,
             "min_level": 0.05,
+            "level": 0.05,
         },
     )

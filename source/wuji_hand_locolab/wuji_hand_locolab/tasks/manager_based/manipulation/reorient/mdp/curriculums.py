@@ -13,13 +13,25 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from isaaclab.managers import CurriculumTermCfg, ManagerTermBase
+from locolab.utils.curriculum import resume_fields
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
 
 
-class push_speed_levels(ManagerTermBase):
+@resume_fields("curriculum.push_speed_levels.params.level", "events.{event_term_name}.params.speed_range")
+def push_speed_levels(
+    env: ManagerBasedRLEnv,
+    env_ids: Sequence[int],
+    event_term_name: str,
+    max_speed: float,
+    ramp_steps: tuple[int, int],
+    target_steps: int,
+    increase: float,
+    decrease: float,
+    min_level: float,
+    level: float,
+) -> dict[str, float]:
     """Raise the top speed of a push event with training progress and episode survival.
 
     The top speed rises from the lowest one to ``max_speed`` while the step counter goes through ``ramp_steps``,
@@ -28,29 +40,14 @@ class push_speed_levels(ManagerTermBase):
     it missed. Both are divided by the number of environments.
     """
 
-    def __init__(self, cfg: CurriculumTermCfg, env: ManagerBasedRLEnv):
-        super().__init__(cfg, env)
-        self._level = cfg.params["min_level"]
-
-    def __call__(
-        self,
-        env: ManagerBasedRLEnv,
-        env_ids: Sequence[int],
-        event_term_name: str,
-        max_speed: float,
-        ramp_steps: tuple[int, int],
-        target_steps: int,
-        increase: float,
-        decrease: float,
-        min_level: float,
-    ) -> dict[str, float]:
-        steps = env.episode_length_buf[env_ids].float()
-        lasted = steps >= target_steps
-        dropped = env.termination_manager.terminated[env_ids] & ~lasted
-        change = increase * lasted.sum() - decrease * ((1.0 - steps / target_steps) * dropped).sum()
-        self._level = min(max(self._level + change.item() / env.num_envs, min_level), 1.0)
-        progress = min(max((env.common_step_counter - ramp_steps[0]) / (ramp_steps[1] - ramp_steps[0]), 0.0), 1.0)
-        params = env.event_manager.get_term_cfg(event_term_name).params
-        lowest = params["speed_range"][0]
-        params["speed_range"] = (lowest, lowest + (max_speed - lowest) * progress * self._level)
-        return {"top_speed": params["speed_range"][1], "level": self._level}
+    steps = env.episode_length_buf[env_ids].float()
+    lasted = steps >= target_steps
+    dropped = env.termination_manager.terminated[env_ids] & ~lasted
+    change = increase * lasted.sum() - decrease * ((1.0 - steps / target_steps) * dropped).sum()
+    level = min(max(level + change.item() / env.num_envs, min_level), 1.0)
+    env.curriculum_manager.cfg.push_speed_levels.params["level"] = level
+    progress = min(max((env.common_step_counter - ramp_steps[0]) / (ramp_steps[1] - ramp_steps[0]), 0.0), 1.0)
+    params = env.event_manager.get_term_cfg(event_term_name).params
+    lowest = params["speed_range"][0]
+    params["speed_range"] = (lowest, lowest + (max_speed - lowest) * progress * level)
+    return {"top_speed": params["speed_range"][1], "level": level}

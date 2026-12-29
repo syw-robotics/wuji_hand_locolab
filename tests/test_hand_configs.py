@@ -23,7 +23,7 @@ def test_walking_action_filter(suffix):
     task = f"Velocity-Omni-WujiHand2{suffix}"
     env, runner = resolve_task_config(task, "z_rl_cfg_entry_point", overrides=[])
     assert runner.experiment_name == "wuji_hand2_omni"
-    assert env.actions.joint_pos.alpha == 0.32
+    assert env.actions.joint_pos.alpha == 0.5
     assert env.actions.joint_pos.joint_names == JOINT_NAMES
     assert env.rewards.track_lin_vel_xy_exp.func is loco_mdp.track_lin_vel_xy_exp
     assert env.rewards.track_ang_vel_z_exp.func is loco_mdp.track_ang_vel_z_exp
@@ -166,16 +166,23 @@ def test_course_is_reproducible():
     assert not np.array_equal(a, command_course(256, 42))
 
 
-def test_omni_curriculum_is_optional():
+def test_omni_command_curriculum_is_optional():
     for overrides in ([], ["presets=staged"], []):
         cfg, runner = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=overrides)
         cfg.validate()
         assert runner.experiment_name == "wuji_hand2_omni"
-        assert runner.max_iterations == 10001
+        assert runner.max_iterations == 5801
         assert cfg.commands.twist.ranges.lin_vel_x == (-0.18, 0.24)
         assert cfg.commands.twist.rel_standing_envs == 0.15
-        assert (cfg.curriculum is not None) == bool(overrides)
-        if overrides:
+        assert runner.num_steps_per_env == 24 and runner.algorithm.num_mini_batches == 6
+        if not overrides:
+            assert "five_finger_support" not in cfg.curriculum
+            assert cfg.curriculum["action_l2"].params["weight"] == -0.15
+            contact = cfg.rewards.five_finger_support.params
+            assert contact["weakest_weight"] == 0.5
+            assert cfg.scene.fingertip_contact.force_threshold == contact["min_load"]
+            assert cfg.rewards.standing_contact.params["sensor_cfg"].body_names == contact["sensor_cfg"].body_names
+        else:
             assert cfg.curriculum.command_vel.params["stages"][0]["lin_vel_x"] == (-0.12, 0.18)
 
 
@@ -194,7 +201,7 @@ def test_roll_playback_restores_motor_update_rate(tmp_path, direction):
     cfg.decimation, cfg.sim.dt = 40, 0.0005
     cfg.restore_checkpoint(checkpoint, ["env.decimation=40", "env.sim.dt=0.0005"], for_play=True)
     assert cfg.decimation == 40 and cfg.sim.dt == 0.0005
-    cfg.rewards.cross_rate_l2 = None
+    cfg.rewards.flip_orientation = None
     cfg.validate_config()
     wrong_axis = 1 - cfg.rewards.flip_rate.params["axis"]
     saved["rewards"] = {"flip_rate": {"params": {"axis": wrong_axis}}}
@@ -239,6 +246,7 @@ def test_demo_playback_fields(task, preset):
             settings = settings.get(name, {})
         if field in target:
             assert field in settings, path
+            assert target[field] == settings[field], path
     assert env.decimation * env.sim.dt == pytest.approx(0.02)
 
 
@@ -259,6 +267,36 @@ def test_bundled_walking_demo():
     assert dt == pytest.approx(0.02)
     for name in ("course.csv", "desk.csv"):
         assert load_command_course(run / name, 1, dt).shape == (1000, 1, 3)
+
+
+@pytest.mark.parametrize("task,preset", [("Velocity-Omni", None), ("Flip", "side"), ("Flip", "forward")])
+def test_legacy_actions_are_only_restored_for_old_weights(tmp_path, task, preset):
+    from isaaclab.utils.io import dump_yaml
+
+    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.actions import StanceJointPositionAction
+    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.actions.legacy import LegacyStanceAction
+
+    cfg, runner = resolve_task_config(
+        f"{task}-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[f"presets={preset}"] if preset else []
+    )
+    root = Path(__file__).resolve().parents[1] / "logs" / "z_rl" / runner.experiment_name
+    (old,) = root.glob("*_demo/model_*.pt")
+    new = tmp_path / "model_0.pt"
+    dump_yaml(str(tmp_path / "params/env.yaml"), cfg.to_dict())
+    cfg.restore_checkpoint(old, [], for_play=False)
+    assert cfg.actions.joint_pos.class_type is StanceJointPositionAction
+    with pytest.raises(ValueError, match="different action maps"):
+        cfg.restore_checkpoint([old, new], [], for_play=True)
+    cfg.restore_checkpoint(old, [], for_play=True)
+    assert cfg.actions.joint_pos.class_type is LegacyStanceAction
+    if task == "Flip":
+        assert cfg.actions.joint_pos.settle_start_s == pytest.approx(1.7)
+    else:
+        assert cfg.actions.joint_pos.stand_alpha > 0
+    cfg.restore_checkpoint(new, [], for_play=True)
+    assert cfg.actions.joint_pos.class_type is StanceJointPositionAction
+    assert cfg.actions.joint_pos.use_default_offset
+    assert not hasattr(cfg.actions.joint_pos, "stand_alpha")
 
 
 def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path):
@@ -310,7 +348,8 @@ def test_play_restores_control_settings_without_changing_the_play_scene(tmp_path
     assert cfg.observations.policy.joint_vel.params["lowpass_cutoff_hz"] == 70.0
 
 
-def test_cannot_mix_checkpoints_with_different_action_settings(tmp_path):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_cannot_mix_checkpoints_with_different_action_settings(tmp_path, legacy):
     from isaaclab.utils.io import dump_yaml
 
     cfg, _ = resolve_task_config(
@@ -318,11 +357,18 @@ def test_cannot_mix_checkpoints_with_different_action_settings(tmp_path):
     )
     checkpoints = [tmp_path / run / "model.pt" for run in ("first", "second")]
     for checkpoint, alpha in zip(checkpoints, (0.1, 0.2), strict=True):
-        dump_yaml(str(checkpoint.parent / "params/env.yaml"), {"actions": {"joint_pos": {"alpha": alpha}}})
+        action = {"alpha": alpha}
+        if legacy:
+            action["digit_scale"] = (1.0,) * 5
+        dump_yaml(str(checkpoint.parent / "params/env.yaml"), {"actions": {"joint_pos": action}, "decimation": 20})
+    before = cfg.to_dict()
     with pytest.raises(ValueError, match="actions.joint_pos.alpha"):
         cfg.restore_checkpoint(checkpoints, [], for_play=True)
+    assert cfg.to_dict() == before
     cfg.restore_checkpoint(checkpoints, ["env.actions.joint_pos.alpha=0.5"], for_play=True)
     assert cfg.actions.joint_pos.alpha == 0.5
+    assert cfg.decimation == 20
+    assert hasattr(cfg.actions.joint_pos, "digit_scale") is legacy
 
 
 def test_biped_play_restores_the_clock_for_the_matching_pair(tmp_path):

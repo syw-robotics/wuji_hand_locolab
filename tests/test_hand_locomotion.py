@@ -25,6 +25,7 @@ from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.config.wuji_hand2
     twist_stages,
 )
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.actions import StanceJointPositionAction
+from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.actions.legacy import LegacyStanceAction
 from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.curriculums import command_velocity_stages
 
 
@@ -47,28 +48,48 @@ def test_hand_tasks(task, preset, axis, play):
     assert agent.obs_groups == {"actor": ["policy"], "critic": ["critic"]}
     runner = agent.to_dict()
     assert "stochastic" not in runner["actor"] and "stochastic" not in runner["critic"]
-    assert runner["actor"]["distribution_cfg"]["init_std"] == pytest.approx(math.exp(-1.5))
+    for term in (cfg.observations.policy.projected_gravity, cfg.observations.policy.base_ang_vel):
+        assert term.delay_min_lag == term.delay_max_lag == 1
+    assert len(cfg.actions.joint_pos.no_load_speed) == 20
+    distribution = runner["actor"]["distribution_cfg"]
+    action = cfg.actions.joint_pos
+    assert action.class_type is StanceJointPositionAction
+    assert action.use_default_offset and action.clip is None
+    assert action.alpha == 0.5
+    assert not {"stand_alpha", "digit_scale", "stand_offset", "settle_start_s"} & vars(action).keys()
     if axis is None:
+        assert distribution["init_std"] == pytest.approx(0.28)
         assert cfg.episode_length_s == 20
         assert cfg.terminations.unsupported.params["max_steps"] == 6
-        assert cfg.actions.joint_pos.no_load_speed is None
-        assert cfg.actions.joint_pos.alpha == 0.32 and cfg.actions.joint_pos.scale == 0.5
+        assert cfg.actions.joint_pos.scale == 0.5
+        assert agent.algorithm.schedule == "adaptive"
+        assert agent.algorithm.desired_kl == 0.025
         assert (cfg.curriculum is None) == play
     else:
         assert agent.experiment_name == ("wuji_hand2_flip" if axis else "wuji_hand2_side_flip")
         assert cfg.episode_length_s == 3
-        assert cfg.actions.joint_pos.alpha == 0.8 and cfg.actions.joint_pos.scale == 1
-        assert len(cfg.actions.joint_pos.no_load_speed) == 20
+        assert cfg.is_finite_horizon
+        assert cfg.actions.joint_pos.scale == 1
+        assert distribution["init_std"] == pytest.approx(0.3)
+        assert tuple(distribution["std_range"]) == (0.05, 0.35)
+        assert agent.algorithm.schedule == "adaptive"
+        assert agent.algorithm.desired_kl == 0.02
+        assert agent.algorithm.lam == 0.97
+        assert cfg.rewards.landing_support.params["min_upright"] == 0.0
+        assert agent.algorithm.gamma == 1.0
+        assert cfg.curriculum is None
+        assert cfg.scene.robot.soft_joint_pos_limit_factor == 0.9
         assert agent.class_name == "OnPolicyRunner"
         assert not getattr(cfg.terminations, "palm_contact", None)
         assert not getattr(cfg.events, "push_robot", None)
         assert cfg.rewards.flip_rate.params["window_s"] == (0.5, 1.5)
-        for term in ("flip_orientation", "flip_rate", "cross_rate_l2", "axis_gravity"):
+        for term in ("flip_orientation", "flip_rate"):
             assert getattr(cfg.rewards, term).params["axis"] == axis
 
 
 @pytest.mark.parametrize(
-    "task,extra", [("Velocity-Omni", set()), ("Push-Cube", {"approach", "cube_speed", "action_l2"})]
+    "task,extra",
+    [("Velocity-Omni", {"action_l2", "standing_contact"}), ("Push-Cube", {"approach", "cube_speed", "action_l2"})],
 )
 def test_walking_and_pushing_share_the_legged_objective(task, extra):
     from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
@@ -83,7 +104,30 @@ def test_walking_and_pushing_share_the_legged_objective(task, extra):
     assert all(terms[name].func is term.func and terms[name].weight != 0 for name, term in shared.items())
     # Pushing only tightens the joint range.
     changed = {name for name, term in shared.items() if terms[name].weight != term.weight}
-    assert changed == ({"joint_pos_limits"} if extra else set())
+    if task == "Push-Cube":
+        assert changed == {"joint_pos_limits"}
+    else:
+        assert "five_finger_support" in changed and terms["joint_pos_limits"].weight == -35.0
+        assert terms["standing_contact"].func is loco_mdp.feet_standing_contact
+
+
+@pytest.mark.parametrize("presets", ["forward,beta", "side,alignment", "forward,beta,alignment"])
+def test_roll_distribution_and_curriculum_are_independent(presets):
+    for suffix in ("", "-Play"):
+        cfg, agent = resolve_task_config(
+            f"Flip-WujiHand2{suffix}", "z_rl_cfg_entry_point", overrides=[f"presets={presets}"]
+        )
+        cfg.validate()
+        expected = "BetaDistribution" if "beta" in presets else "GaussianDistribution"
+        assert agent.actor.distribution_cfg.class_name == expected
+        assert cfg.rewards.flip_rate.params["axis"] == int("forward" in presets)
+        if "alignment" in presets and not suffix:
+            assert set(cfg.curriculum) == {"flip_orientation", "dof_pos_limits"}
+            for name, term in cfg.curriculum.items():
+                assert term.params["num_steps"] == 48_000
+                assert term.params["weight"] < getattr(cfg.rewards, name).weight < 0
+        else:
+            assert cfg.curriculum is None
 
 
 def test_native_velocity_tracker_stays_close_to_the_palm_origin():
@@ -138,16 +182,24 @@ def test_flip_phase_and_direction():
         torch.testing.assert_close(g[4], -g[2])
 
 
+def _action_stub(cls, **attrs):
+    """Exercise the action mapping without loading a simulation backend."""
+    term = object.__new__(cls)
+    vars(term).update(attrs)
+    return term
+
+
 def test_clip_before_stance_ema():
-    term = SimpleNamespace(
+    term = _action_stub(
+        StanceJointPositionAction,
         _raw_actions=torch.zeros(1, 2),
         _processed_actions=torch.zeros(1, 2),
         _limits=torch.tensor([[[-0.1, 0.1], [-0.25, 0.25]]]),
         _scale=0.5,
         _offset=torch.tensor([[0.0, 0.4]]),
-        cfg=SimpleNamespace(alpha=0.5, stand_alpha=0.0, settle_start_s=-1.0),
+        cfg=SimpleNamespace(alpha=0.5),
     )
-    StanceJointPositionAction.process_actions(term, torch.tensor([[4.0, -4.0]]))
+    term.process_actions(torch.tensor([[4.0, -4.0]]))
     torch.testing.assert_close(term._raw_actions, torch.tensor([[1.0, -1.0]]))
     torch.testing.assert_close(term._processed_actions, torch.tensor([[0.05, -0.05]]))
 
@@ -374,8 +426,9 @@ def test_curl_resumes_at_the_saved_step_before_the_first_action(pair):
     assert not resume_field_paths(env)
 
 
-def test_settling_after_a_roll_is_per_environment_and_preserves_the_drives():
-    term = SimpleNamespace(
+def test_legacy_settling_after_a_roll_is_per_environment():
+    term = _action_stub(
+        LegacyStanceAction,
         _env=SimpleNamespace(episode_length_buf=torch.tensor([1, 3, 6]), step_dt=0.5),
         _raw_actions=torch.zeros(3, 2),
         _processed_actions=torch.zeros(3, 2),
@@ -384,36 +437,159 @@ def test_settling_after_a_roll_is_per_environment_and_preserves_the_drives():
         _offset=torch.tensor([[0.0, 0.4]]),
         cfg=SimpleNamespace(alpha=1.0, stand_alpha=0.0, settle_start_s=1.0, settle_duration_s=1.0, settle_residual=0.0),
     )
-    StanceJointPositionAction.process_actions(term, torch.ones(3, 2))
+    term.process_actions(torch.ones(3, 2))
     torch.testing.assert_close(term._processed_actions, torch.tensor([[0.5, 0.9], [0.25, 0.65], [0.0, 0.4]]))
     torch.testing.assert_close(term._raw_actions, torch.ones(3, 2))
 
 
-def test_omni_uses_the_full_action_range_without_stance_overrides():
-    cfg, _ = resolve_task_config("Velocity-Omni-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
-    assert tuple(cfg.actions.joint_pos.digit_scale) == (1.0,) * 5
-    assert cfg.actions.joint_pos.settle_start_s < 0
-
-
-def test_five_finger_stop_does_not_override_yaw_or_walking():
-    from wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp.actions.stance_actions import (
-        StanceJointPositionAction,
+@pytest.mark.parametrize("task,preset", [("Velocity-Omni", None), ("Flip", "forward"), ("Flip", "side")])
+def test_policy_retains_control_at_rest_and_after_landing(task, preset):
+    cfg, _ = resolve_task_config(
+        f"{task}-WujiHand2", "z_rl_cfg_entry_point", overrides=[f"presets={preset}"] if preset else []
     )
+    action = cfg.actions.joint_pos
+    term = _action_stub(
+        action.class_type,
+        _env=SimpleNamespace(
+            episode_length_buf=torch.tensor([1, 90, 149]),
+            step_dt=0.02,
+            command_manager=SimpleNamespace(get_command=lambda _: torch.zeros(3, 3)),
+        ),
+        _raw_actions=torch.zeros(3, 20),
+        _processed_actions=torch.zeros(3, 20),
+        _limits=torch.tensor([-1.0, 1.0]).expand(3, 20, 2),
+        _scale=action.scale,
+        _offset=torch.zeros(3, 20),
+        cfg=action,
+    )
+    for value in (0.25, -0.25):
+        term._processed_actions.zero_()
+        outputs = torch.full((3, 20), value)
+        term.process_actions(outputs)
+        torch.testing.assert_close(term._processed_actions, outputs * action.scale * action.alpha)
 
-    twist = torch.tensor([[0.0, 0.0, 0.42], [0.0, 0.0, 0.0], [0.12, 0.0, 0.0]])
-    term = SimpleNamespace(
+
+@pytest.mark.parametrize("sign", [-1.0, 1.0])
+def test_legacy_stop_does_not_override_yaw_or_walking(sign):
+    twist = sign * torch.tensor([[0.0, 0.0, 0.42], [0.0, 1.0e-5, 0.0], [1.01e-5, 0.0, 0.0]])
+    term = _action_stub(
+        LegacyStanceAction,
         _env=SimpleNamespace(command_manager=SimpleNamespace(get_command=lambda name: twist)),
         _raw_actions=torch.zeros(3, 2),
         _processed_actions=torch.zeros(3, 2),
         _limits=torch.tensor([[[-0.2, 0.2], [-0.25, 0.25]]]),
         _scale=0.5,
-        _offset=torch.zeros(3, 2),
+        _offset=torch.tensor([[0.05, -0.3]]),
         _stand_offset=torch.tensor([-0.1, 0.6]),
         cfg=SimpleNamespace(alpha=0.5, stand_alpha=0.2, settle_start_s=-1.0),
     )
-    StanceJointPositionAction.process_actions(term, torch.ones(3, 2))
-    torch.testing.assert_close(term._processed_actions, torch.tensor([[0.10, 0.125], [-0.02, 0.05], [0.10, 0.125]]))
+    term.process_actions(torch.ones(3, 2))
+    torch.testing.assert_close(term._processed_actions, torch.tensor([[0.10, 0.10], [-0.01, 0.05], [0.10, 0.10]]))
     torch.testing.assert_close(term._raw_actions, torch.ones(3, 2))
+
+
+def test_roll_presets_share_the_objective_and_policy_interface():
+    from isaaclab.envs.mdp import action_l2
+
+    from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
+
+    forward, agent = resolve_task_config("Flip-WujiHand2", "z_rl_cfg_entry_point", overrides=["presets=forward"])
+    side, side_agent = resolve_task_config("Flip-WujiHand2", "z_rl_cfg_entry_point", overrides=["presets=side"])
+    for name in ("flip_rate", "flip_orientation"):
+        assert getattr(forward.rewards, name).params["axis"] == 1
+        assert getattr(side.rewards, name).params["axis"] == 0
+        getattr(side.rewards, name).params["axis"] = 1
+    assert forward.rewards.to_dict() == side.rewards.to_dict()
+    assert forward.actions.to_dict() == side.actions.to_dict()
+    assert agent.algorithm.to_dict() == side_agent.algorithm.to_dict()
+    assert agent.actor.to_dict() == side_agent.actor.to_dict()
+    assert forward.rewards.action_l2.func is action_l2
+    assert forward.rewards.dof_pos_limits.func is loco_mdp.joint_pos_limits
+    for name in ("joint_vel_l2", "joint_torques_l2", "action_rate_l2"):
+        assert getattr(forward.rewards, name).func is getattr(loco_mdp, name)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_roll_progress_requires_net_rotation_and_resets_per_episode(axis):
+    from isaaclab.managers import RewardTermCfg
+
+    from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp.rewards import RollProgress, flip_gravity
+
+    time = torch.zeros(6)
+    gravity = SimpleNamespace(torch=None)
+    orientation = SimpleNamespace(torch=torch.zeros(len(time), 4))
+    env = SimpleNamespace(
+        device="cpu",
+        step_dt=0.02,
+        episode_length_buf=time,
+        num_envs=len(time),
+        scene={"robot": SimpleNamespace(data=SimpleNamespace(projected_gravity_b=gravity, root_quat_w=orientation))},
+    )
+    term = RollProgress(RewardTermCfg(func=RollProgress, weight=1.0, params={"axis": axis}), env)
+    total = torch.zeros_like(time)
+    # Full turn, out and back across the branch cut, reverse, two turns, invalid projection, no turn.
+    for i in range(151):
+        time.fill_(i)
+        u = min(max((i - 25) / 50, 0.0), 1.0)
+        turns = torch.tensor([u, 1.5 * min(u, 1.0 - u), -u, 2 * u, u, 0.0])
+        angle = turns * (2.0 * math.pi)
+        g = flip_gravity(torch.zeros_like(time), 0, 1, axis)
+        g[:, 1 - axis] = (2 * axis - 1) * angle.sin()
+        g[:, 2] = -angle.cos()
+        if i == 40:
+            g[4] = 0.0
+            g[4, axis] = 1.0
+        gravity.torch = g
+        orientation.torch[:, axis] = (0.5 * angle).sin()
+        orientation.torch[:, 3] = (0.5 * angle).cos()
+        if i % 2:
+            orientation.torch.neg_()
+        total += term(env, (0.5, 1.5), axis) * env.step_dt
+    expected = torch.tensor([1.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    torch.testing.assert_close(total / (2.0 * math.pi), expected, atol=2e-6, rtol=0.0)
+    term.reset(torch.tensor([0, 4]))
+    assert not term.invalid.any()
+    assert term.credit[0] == 0.0
+    for i in range(151):
+        time[[0, 4]] = i
+        rate = term(env, (0.5, 1.5), axis)
+        assert not rate[[0, 4]].any()
+    for state in (term.angle, term.body_angle):
+        assert not state[[0, 4]].any()
+        assert state[3].item() == pytest.approx(4 * math.pi)
+    term.reset()
+    assert not term.credit.any() and not term.angle.any() and not term.body_angle.any()
+
+
+def test_roll_progress_rejects_yaw_that_looks_like_a_full_turn():
+    axis = 0
+    from isaaclab.managers import RewardTermCfg
+    from isaaclab.utils.math import quat_from_euler_xyz
+
+    from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp.rewards import RollProgress
+
+    time = torch.zeros(1)
+    gravity = SimpleNamespace(torch=None)
+    orientation = SimpleNamespace(torch=None)
+    env = SimpleNamespace(
+        device="cpu",
+        step_dt=0.02,
+        episode_length_buf=time,
+        num_envs=1,
+        scene={"robot": SimpleNamespace(data=SimpleNamespace(projected_gravity_b=gravity, root_quat_w=orientation))},
+    )
+    term = RollProgress(RewardTermCfg(func=RollProgress, weight=1.0, params={"axis": axis}), env)
+    # At 30 degrees pitch a full yaw subtracts half a turn from body X, without changing the gravity trace.
+    pitch = torch.full_like(time, math.pi / 6.0)
+    env.step_dt = 0.01
+    for i in range(101):
+        time.fill_(50 + i)
+        roll = (time - 50) * (2.0 * math.pi / 100.0)
+        gravity.torch = torch.stack((pitch.sin(), -pitch.cos() * roll.sin(), -pitch.cos() * roll.cos()), dim=1)
+        orientation.torch = quat_from_euler_xyz(roll, pitch, roll)
+        term(env, (0.5, 1.5), 0)
+    assert term.angle.item() == pytest.approx(2.0 * math.pi, abs=1e-5)
+    assert term.credit.item() == pytest.approx(math.pi, abs=0.002)
 
 
 def test_ground_support_ignores_single_frame_contact_and_resets_per_environment():
@@ -433,8 +609,13 @@ def test_ground_support_ignores_single_frame_contact_and_resets_per_environment(
     )
     reward = FiveFingerSupport(RewardTermCfg(func=FiveFingerSupport, weight=1.0, params={"sensor_cfg": tips}), env)
 
-    def measure():
-        return reward(env, tips, "twist", min_load=0.2, target_duty=0.35, time_constant=0.3)
+    for invalid in (-0.01, 1.5, float("nan"), float("inf")):
+        cfg = RewardTermCfg(func=FiveFingerSupport, weight=1.0, params={"sensor_cfg": tips, "weakest_weight": invalid})
+        with pytest.raises(ValueError, match="weakest_weight"):
+            FiveFingerSupport(cfg, env)
+
+    def measure(weight=0.0):
+        return reward(env, tips, "twist", min_load=0.2, target_duty=0.35, time_constant=0.3, weakest_weight=weight)
 
     force[0, 2] = 0.0
     for step in range(30):
@@ -442,12 +623,17 @@ def test_ground_support_ignores_single_frame_contact_and_resets_per_environment(
         force[2, 2] = 500.0 * (step % 2)
         result = measure()
     torch.testing.assert_close(result, torch.tensor([0.8, 1.0, 0.8]))
+    force[2, 2] = 0.0
+    torch.testing.assert_close(measure(0.12), torch.tensor([0.704, 1.0, 0.704]))
+    torch.testing.assert_close(measure(1.0), torch.tensor([0.0, 1.0, 0.0]))
     # Stopping discards the walking history and then needs all five digits at once.
-    command[0] = 0.0
+    command[0] = torch.tensor([-1.0e-5, 1.0e-5, 0.0])
     force[0, 2] = 1.0
     assert measure()[0] == 0.0 and measure()[0] == 1.0
+    command[0, 2] = -1.01e-5
     force[1, 4] = 0.0
     assert measure()[1] == 0.0
+    assert reward.moving[0].item()
     reward.reset(torch.tensor([0]))
     assert not reward.duty[0].any() and reward.duty[2, 0] > 0.35
     assert measure()[0] == 0.0
@@ -521,3 +707,142 @@ def test_forward_speed_cannot_gain_from_returning_to_origin():
     cube = SimpleNamespace(data=SimpleNamespace(root_lin_vel_w=SimpleNamespace(torch=velocity)))
     env = SimpleNamespace(scene={"object": cube})
     assert forward_speed(env, SimpleNamespace(name="object"), 0.1).sum().item() == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_roll_first_step_counts_from_each_reset_pose(axis):
+    """Isaac Lab computes the first reward after the first physics step."""
+    from isaaclab.managers import RewardTermCfg
+
+    from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp.rewards import RollProgress
+
+    time = torch.zeros(2)
+    g = torch.zeros(2, 3)
+    q = torch.zeros(2, 4)
+    data = SimpleNamespace(projected_gravity_b=SimpleNamespace(torch=g), root_quat_w=SimpleNamespace(torch=q))
+    env = SimpleNamespace(
+        device="cpu",
+        step_dt=0.02,
+        episode_length_buf=time,
+        num_envs=2,
+        scene={"robot": SimpleNamespace(data=data)},
+    )
+    term = RollProgress(RewardTermCfg(func=RollProgress, weight=1.0, params={"axis": axis}), env)
+    initial = torch.tensor([0.16, -0.1])
+
+    def pose(angle):
+        g[:, 1 - axis] = (2 * axis - 1) * angle.sin()
+        g[:, 2] = -angle.cos()
+        q[:, axis] = (0.5 * angle).sin()
+        q[:, 3] = (0.5 * angle).cos()
+
+    pose(initial)
+    term.reset()
+    for i in range(1, 76):
+        time.fill_(i)
+        u = max(0, (i - 25) / 50)
+        # The first hand winds back and only returns to its original orientation.
+        pose(initial + math.tau * torch.tensor([0.25 * (u - min(i / 25, 1)), u]))
+        term(env, (0.5, 1.5), axis)
+    torch.testing.assert_close(term.credit, torch.tensor([0.0, math.tau]), atol=5e-6, rtol=0)
+    pose(initial + torch.tensor([0.3, math.tau]))
+    term.reset(torch.tensor([True, False]))
+    time[0] = 1
+    term(env, (0.5, 1.5), axis)
+    torch.testing.assert_close(term.credit, torch.tensor([0.0, math.tau]), atol=5e-6, rtol=0)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_roll_credit_cannot_be_banked_before_start_or_added_after_landing(axis):
+    from isaaclab.managers import RewardTermCfg
+
+    from wuji_hand_locolab.tasks.manager_based.locomotion.agility.mdp.rewards import RollProgress
+
+    time = torch.zeros(5)
+    gravity = SimpleNamespace(torch=torch.zeros(5, 3))
+    quat = SimpleNamespace(torch=torch.zeros(5, 4))
+    env = SimpleNamespace(
+        device="cpu",
+        step_dt=0.02,
+        num_envs=5,
+        episode_length_buf=time,
+        scene={"robot": SimpleNamespace(data=SimpleNamespace(projected_gravity_b=gravity, root_quat_w=quat))},
+    )
+    term = RollProgress(RewardTermCfg(func=RollProgress, weight=1.0, params={"axis": axis}), env)
+    total = torch.zeros_like(time)
+    for i in range(151):
+        time.fill_(i)
+        u = min(max((i - 25) / 50, 0), 1)
+        # The last hand winds back a quarter turn before the window and only returns to its initial pose.
+        windup = 0.25 * (u - min(i / 25, 1))
+        angle = torch.tensor([min(i / 25, 1), max(0, (i - 90) / 60), u, u, windup]) * (2 * math.pi)
+        angle[3] -= 0.12 * (u - max(0, (i - 147) / 3))
+        gravity.torch[:, 1 - axis] = (2 * axis - 1) * angle.sin()
+        gravity.torch[:, 2] = -angle.cos()
+        quat.torch[:, axis] = (angle / 2).sin()
+        quat.torch[:, 3] = (angle / 2).cos()
+        rate = term(env, (0.5, 1.5), axis)
+        if i > 90:
+            assert (rate <= 0).all()
+        assert (term.credit <= 2 * math.pi * u + 2e-6).all()
+        total += rate * env.step_dt
+    torch.testing.assert_close(total[:2], torch.zeros(2))
+    assert total[4].abs().item() < 1e-5
+    assert total[2] > total[3] > 0
+    assert term.credit[3].item() == pytest.approx(2 * math.pi - 0.12)
+
+
+@pytest.mark.parametrize("task,extras", [("Push-Cube", 1), ("Reorient-Cube", 2)])
+def test_viewer_attaches_one_live_cube_and_only_the_requested_goal(task, extras):
+    import mujoco
+
+    from locolab.utils.viewer.assets import robot_mjcf_path
+
+    cfg, _ = resolve_task_config(f"{task}-WujiHand2-Play", "z_rl_cfg_entry_point", overrides=[])
+    pose = torch.arange(21, dtype=torch.float32).view(3, 7)
+    obj = SimpleNamespace(cfg=cfg.scene.object, data=SimpleNamespace(root_pose_w=SimpleNamespace(torch=pose)))
+    command = SimpleNamespace(
+        object=obj,
+        cfg=SimpleNamespace(marker_pos_offset=(0, 0, 0.1)),
+        pos_command_w=torch.zeros(3, 3),
+        quat_command_w=pose[:, 3:],
+    )
+    env = SimpleNamespace(scene={"object": obj}, command_manager=SimpleNamespace(get_term=lambda name: command))
+    spec = mujoco.MjSpec.from_file(str(robot_mjcf_path(cfg.scene.robot)))
+    extra = cfg.extend_viewer_mjcf(env, spec)
+    assert (spec.compile().jnt_type == mujoco.mjtJoint.mjJNT_FREE).sum() == 1 + extras
+    pose[2, 0] = 99
+    values = extra([2, 0])
+    assert values.shape == (2, extras, 7)
+    torch.testing.assert_close(values[:, 0], pose[[2, 0]])
+    if extras == 2:
+        torch.testing.assert_close(values[:, 1, 2], torch.full((2,), 0.1))
+
+
+def test_reorient_push_curriculum_restores_speed_and_level():
+    from locolab.utils.curriculum import curriculum_state, restore_curriculum, resume_field_paths
+
+    cfg, _ = resolve_task_config("Reorient-Cube-WujiHand2", "z_rl_cfg_entry_point", overrides=[])
+    term = cfg.curriculum.push_speed_levels
+    event = cfg.events.push_object_by_setting_speed
+    env = SimpleNamespace(
+        common_step_counter=384_000,
+        num_envs=2,
+        episode_length_buf=torch.full((2,), 2000),
+        termination_manager=SimpleNamespace(terminated=torch.zeros(2, dtype=torch.bool)),
+        curriculum_manager=SimpleNamespace(active_terms=["push_speed_levels"], cfg=cfg.curriculum),
+        event_manager=SimpleNamespace(
+            active_terms={}, cfg=cfg.events, get_term_cfg=lambda name: getattr(cfg.events, name)
+        ),
+        reset=lambda: None,
+    )
+    first = term.func(env, torch.arange(2), **term.params)
+    paths = resume_field_paths(env)
+    state = curriculum_state(env, paths)
+    term.params["level"] = 0.05
+    event.params["speed_range"] = (0.0, 0.0)
+    env.common_step_counter = 0
+    restore_curriculum(env, paths, state, "torch")
+    assert event.params["speed_range"][1] == first["top_speed"] > 0
+    second = term.func(env, torch.arange(2), **term.params)
+    assert second["level"] == pytest.approx(first["level"] + 0.1)

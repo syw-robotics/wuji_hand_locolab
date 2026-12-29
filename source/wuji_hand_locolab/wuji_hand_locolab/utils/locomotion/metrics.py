@@ -26,10 +26,16 @@ import math
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from . import BALANCE_TARGETS, FINGER_PAIRS, FLIP_END_S, FLIP_START_S, LAND_S
-
-TIP_CONTACT_N = 0.05
-TIP_SUPPORT_N = 0.2
+from . import (
+    BALANCE_TARGETS,
+    FINGER_PAIRS,
+    FLIP_END_S,
+    FLIP_START_S,
+    LAND_S,
+    STANDING_EPS,
+    TIP_CONTACT_N,
+    TIP_SUPPORT_N,
+)
 
 
 def _heading(xyzw: np.ndarray) -> np.ndarray:
@@ -84,7 +90,7 @@ def measure_balance(trace: dict) -> dict:
 
 def _moving_commands(commands: np.ndarray) -> np.ndarray:
     """Flag twists that request travel or a turn, with the zero range of the standing controller."""
-    return (np.abs(commands) > 1.0e-5).any(axis=-1)
+    return (np.abs(commands) > STANDING_EPS).any(axis=-1)
 
 
 def metrics(task: str, trace: dict) -> dict:
@@ -480,6 +486,28 @@ def biped_walked(m: dict) -> bool:
     )
 
 
+def command_segments(trace: dict) -> list[dict]:
+    """Measure each constant twist, including the transition into it, with half-open step indices."""
+    command = trace["command"]
+    velocity = np.column_stack((trace["linear"][:, :2], trace["angular"][:, 2]))
+    changes = np.flatnonzero(np.diff(command, axis=0).any(axis=1)) + 1
+    segments = []
+    for first, last in zip(np.r_[0, changes], np.r_[changes, len(command)], strict=True):
+        target = command[first]
+        actual = velocity[first:last]
+        segments.append(
+            {
+                "first": int(first),
+                "last": int(last),
+                "target": target.tolist(),
+                "mean": actual.mean(axis=0).tolist(),
+                "abs_error": np.abs(actual - target).mean(axis=0).tolist(),
+                "wrong_sign": (actual * target < 0).mean(axis=0).tolist(),
+            }
+        )
+    return segments
+
+
 def evaluate_trace(task: str, trace: dict, *, course: bool = False) -> dict:
     """Collect all measurements for a task in one JSON-serializable record.
 
@@ -512,6 +540,7 @@ def evaluate_trace(task: str, trace: dict, *, course: bool = False) -> dict:
     result["initial_state_sha256"] = hashlib.sha256(initial.tobytes()).hexdigest()
     if course:
         result["course"] = True
+        result["segments"] = command_segments(trace)
         result["command_sha256"] = hashlib.sha256(trace["command"].tobytes()).hexdigest()
     return result
 

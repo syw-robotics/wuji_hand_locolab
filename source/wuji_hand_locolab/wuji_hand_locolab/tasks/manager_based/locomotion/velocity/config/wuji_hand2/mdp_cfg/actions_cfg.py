@@ -11,18 +11,19 @@ import wuji_hand_locolab.tasks.manager_based.locomotion.velocity.mdp as mdp
 from locolab.tasks.manager_based.locomotion.velocity import mdp as loco_mdp
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_JOINT_SDK_NAMES as JOINT_NAMES
 from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_common import HAND2_POSITION_SCALE
+from wuji_hand_locolab.assets.robots.wuji.Hand2.hand2_free_actuators import NO_LOAD_SPEED
 
 
 @configclass
 class ActionsCfg:
-    """Joint position targets around the stance, 0.5 rad per unit of action."""
+    """WH120 position targets with a half-life of one policy step and torque-speed limits."""
 
     joint_pos = mdp.StanceJointPositionActionCfg(
         asset_name="robot",
         joint_names=JOINT_NAMES,
         preserve_order=True,
         scale=0.5,
-        alpha=0.32,
+        no_load_speed=NO_LOAD_SPEED,
     )
 
 
